@@ -41,7 +41,7 @@
 |---|---|---|---|
 | 렌더러 | 픽셀마다 광선을 쏘아 복셀과 SDF 물체를 그림 | 작업 스레드(`pthread_create`), 바리어 3단계(`g_go` → `g_mid` → `g_done`)로 경계 픽셀 안티에일리어싱까지 동기화, 스레드 시작 관문(뮤텍스·조건 변수), `sysconf`로 코어 수 | `src/renderer/` |
 | 터미널 출력 | 2×2 사분 블록, **바뀐 칸만** 출력 | `tcgetattr`/`tcsetattr` raw 모드, `ioctl(TIOCGWINSZ)`, 부분 쓰기와 `EINTR`를 처리하는 `write`, `SIGWINCH` | `src/platform/terminal.c` |
-| 이벤트 루프 | 30fps로 입력·네트워크·파일 변화를 한곳에서 처리 | `timerfd`, `poll` 하나로 표준 입력·타이머·inotify·소켓을 함께 기다림 | `src/main.c` |
+| 이벤트 루프 | 30fps로 입력·네트워크·파일 변화를 한곳에서 처리 | `timerfd`, `poll` 하나로 표준 입력·타이머·inotify·소켓을 함께 기다림 | `src/main.c`, `src/app/` |
 | 2인 협동 | 호스트가 진행, 참가자는 상태를 받아 그림 | 논블로킹 TCP, 5초 제한 `connect`와 `SO_ERROR`, 바이너리 프로토콜(버전 8), 받은 값의 범위·NaN 검사 | `src/net/` |
 | 방 파일 | 텍스트 레벨, 게임 안 에디터 | `open`/`fstat`/`read`, 임시 파일 → `fsync` → `rename` 원자적 저장, **`inotify`로 실시간 다시 읽기** | `src/world/` (`watch.c`) |
 | 진행 기록 | 푼 방과 최소 조작 수 | 같은 원자적 저장, `getenv` | `src/game/progress.c` |
@@ -295,7 +295,11 @@ Project-Prism/
 │   ├── 15-pass-the-light.lvl  # 나뉜 2인용 방: 고리로 빛 넘기기, 감지기로 상대 창살 열기
 │   └── 16-trade.lvl           # 나뉜 2인용 방: 거울과 프리즘 바꿔 쓰기
 ├── src/
-│   ├── main.c                 # 명령행 옵션, 시험·스크린샷 모드, 30fps 이벤트 루프, 방 파일 실시간 다시 읽기
+│   ├── main.c                 # 시작 순서, 30fps poll 이벤트 루프
+│   ├── app/
+│   │   ├── options.c/.h       # 명령행 옵션 → Options 구조체
+│   │   ├── devmode.c/.h       # 시험·스크린샷 모드 (--check, --solve, --shot, --term-shot, --bench, --icon)
+│   │   └── session.c/.h       # 메뉴·게임·에디터 전환, 키 처리, 방 파일 실시간 다시 읽기, 마우스 시선
 │   ├── common/
 │   │   ├── config.h           # 방·버퍼 크기, 스레드 수, 플레이어 크기 상수
 │   │   ├── mathutil.h         # clampf
@@ -343,10 +347,10 @@ Project-Prism/
 | `world` (방 파일, 방 폴더 지켜보기) | 565 |
 | `platform` (터미널, 입력, 도우미 연결) | 521 |
 | `net` | 515 |
-| `main.c` | 466 |
+| `main.c`, `app` (시작 순서·이벤트 루프, 옵션, 시험 모드, 세션) | 729 |
 | `optics` | 250 |
 | `common` | 28 |
-| **합계** | **5,439** |
+| **합계** | **5,702** |
 
 주석과 빈 줄을 뺀 C 코드 줄 수이며, `tests/`(253줄)와 Windows 도우미 `tools/mouselock.c`(432줄)는 포함하지 않았습니다.
 
