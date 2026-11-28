@@ -46,7 +46,7 @@
 | 방 파일 | 텍스트 레벨, 게임 안 에디터 | `open`/`fstat`/`read`, 임시 파일 → `fsync` → `rename` 원자적 저장, **`inotify`로 실시간 다시 읽기** | `src/world/` (`watch.c`) |
 | 진행 기록 | 푼 방과 최소 조작 수 | 같은 원자적 저장, `getenv` | `src/game/progress.c` |
 | 시그널 | 어떻게 끝나도 터미널 복구 | `sigaction`(`SIGINT`, `SIGTERM`, `SIGHUP`) | `src/platform/terminal.c` |
-| 시험 | 기준 커밋과 결과를 바이트 단위로 비교 | `fork`, `dup2`, `chdir`, `execv`, `waitpid`, AddressSanitizer·UBSan 빌드 | `tests/baseline.c` |
+| 시험 | 기준 커밋과 결과(글자 출력, 스크린샷)를 비교 | `fork`, `dup2`, `chdir`, `execv`, `waitpid`, AddressSanitizer·UBSan 빌드 | `tests/baseline.c` |
 | 성능 표시 (`P`) | 스레드별 작업·대기 시간, 터미널 출력 바이트 | `clock_gettime(CLOCK_MONOTONIC)`, 해상도 자동 조절, `gprof`·`--bench`로 찾은 병목 최적화 | `src/game/hud.c` |
 
 **비슷해 보일 수 있는 프로젝트와 다른 점**
@@ -160,7 +160,7 @@ make check    # 모든 방 풀이 확인만
 make sanitize # AddressSanitizer·UBSan 빌드 (prism-san)
 ```
 
-- `make test`는 기준 커밋의 소스를 `git archive`로 꺼내 같은 플래그로 빌드하고, C로 작성한 비교 프로그램(`tests/baseline.c`)이 두 실행 파일을 같은 인자로 실행(`fork`, `execv`, `dup2`, `waitpid`)해 `--check` 출력과 스크린샷 8장이 **바이트 단위로 같은지** 비교합니다. 이어서 모든 방이 닫힌 문으로 시작하고 풀 수 있는지 확인합니다.
+- `make test`는 기준 커밋의 소스를 `git archive`로 꺼내 같은 플래그로 빌드하고, C로 작성한 비교 프로그램(`tests/baseline.c`)이 두 실행 파일을 같은 인자로 실행(`fork`, `execv`, `dup2`, `waitpid`)해 `--check` 출력 7개가 정확히 같은지, 스크린샷 13장이 **눈에 보이는 차이 없이 같은지**(실수 반올림으로 생기는 색 1~2 차이는 허용, `make test STRICT=1`은 바이트 단위) 비교합니다. 이어서 모든 방이 닫힌 문으로 시작하고 풀 수 있는지 확인합니다.
 - git 기록이 없는 사본(zip 등)에서는 기준 비교를 건너뛰고 방 풀이 확인만 합니다.
 - 자세한 내용, 메모리 검사 결과, 모든 명령행 옵션은 [docs/TESTING.md](docs/TESTING.md)에 있습니다.
 
@@ -338,7 +338,7 @@ Project-Prism/
 
 | 모듈 | 코드 줄 수 |
 |---|---:|
-| `game` (게임, HUD, 화면 부품, 메뉴, 에디터, 진행 기록, 힌트 안내자, 튜토리얼) | 2,111 |
+| `game` (게임, HUD, 화면 부품, 메뉴, 에디터, 진행 기록, 힌트 안내자, 튜토리얼) | 2,114 |
 | `renderer` | 980 |
 | `world` (방 파일, 방 폴더 지켜보기) | 565 |
 | `platform` (터미널, 입력, 도우미 연결) | 521 |
@@ -346,9 +346,9 @@ Project-Prism/
 | `main.c` | 466 |
 | `optics` | 250 |
 | `common` | 28 |
-| **합계** | **5,436** |
+| **합계** | **5,439** |
 
-주석과 빈 줄을 뺀 C 코드 줄 수이며, `tests/`(211줄)와 Windows 도우미 `tools/mouselock.c`(432줄)는 포함하지 않았습니다.
+주석과 빈 줄을 뺀 C 코드 줄 수이며, `tests/`(253줄)와 Windows 도우미 `tools/mouselock.c`(432줄)는 포함하지 않았습니다.
 
 ---
 

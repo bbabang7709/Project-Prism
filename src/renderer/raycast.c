@@ -5,15 +5,15 @@
 #include "common/mathutil.h"
 #include "world/world.h"
 
-/* Frame data and result buffers. They stay global arrays of this file, as in the original, so the
- * compiler knows buffer writes never alias the Frame reads and keeps the original order of float math. */
+/* Frame data and result buffers, global arrays of this file: the compiler then knows that writing
+ * a pixel never changes the Frame being read, and keeps Frame values in registers across the loops. */
 Frame g_fr;
 uint32_t g_pix[PIX_H][PIX_W];
 float g_depth[PIX_H][PIX_W];
 uint16_t g_id[PIX_H][PIX_W];
 
-/* beam segments and player bodies copied every frame.
- * Read from module arrays, as in the original, so -ffast-math gives the same pixels. */
+/* beam segments and player bodies, copied once per frame before the worker threads start,
+ * so the workers read a copy that cannot change under them */
 #define MAXBODY 8
 static Seg s_seg[MAXSEG];
 static int s_nseg;
@@ -24,7 +24,7 @@ static float s_body_oy[MAXBODY];        /* ray origin height used for each body 
  * ray-to-beam math only ever deals with beams at height BY */
 static float s_seg_oy[MAXSEG];
 static float s_segy[MAXSEG];            /* height of each beam: BY or BY + LAYER_DY */
-static float s_glow[MAXOBJ][6];         /* newer devices that tint their surroundings: x, z, strength, r, g, b */
+static float s_glow[MAXOBJ][6];         /* portals and lit sensors tint their surroundings: x, z, strength, r, g, b */
 static int s_nglow;
 
 void raycast_prepare(const Seg *seg, int nseg, const Body *body, int nbody, float cam_y)
@@ -37,8 +37,8 @@ void raycast_prepare(const Seg *seg, int nseg, const Body *body, int nbody, floa
     }
     s_nbody = nbody < 0 ? 0 : nbody > MAXBODY ? MAXBODY : nbody;
     memcpy(s_body, body, sizeof *body * (size_t)s_nbody);
-    /* a jumping body is tested by moving the ray origin down by its height, once per frame,
-     * so the per-pixel body test stays exactly the same for bodies on the floor */
+    /* a jumping body is tested by moving the ray origin down by its height, worked out here once per frame
+     * instead of once per pixel */
     for (int i = 0; i < s_nbody; i++) s_body_oy[i] = s_body[i].y > 0 ? cam_y - s_body[i].y : cam_y;
     s_nglow = 0;
     for (int i = 0; i < g_nobj; i++) {

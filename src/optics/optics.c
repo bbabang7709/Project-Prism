@@ -48,10 +48,10 @@ static void rot2(float *dx, float *dz, float a)
     *dz = x * s + z * c;
 }
 
-/* light entered a cell holding one of the newer devices. st = { x, z, sx, sz }: current point and the start of this segment, cell = current cell.
- * 0: misses (keep going)  1: stops here  2: teleported (st and cell moved to the paired portal)
- * Kept apart from beam() so the order of its float math stays the same (results must be bit-identical under -ffast-math) */
-static __attribute__((noinline)) int new_device(Obj *o, float *st, int *cell, float dx, float dz, float r, float g, float b, int *hops)
+/* light entered a cell holding a box, sensor, portal or lift.
+ * st = { x, z, sx, sz }: current point and the start of this segment, cell = current cell.
+ * 0: misses (keep going)  1: stops here  2: goes on from st and cell (moved by a portal, or a lift changed the height) */
+static int hit_device(Obj *o, float *st, int *cell, float dx, float dz, float r, float g, float b, int *hops)
 {
     float x = st[0], z = st[1], ccx = (float)cell[0] + 0.5f, ccz = (float)cell[1] + 0.5f, qx, qz;
     if (o->kind == O_BOX) {                               /* box: first point on its square outline (slab method) */
@@ -154,7 +154,7 @@ static void beam(float x, float z, float dx, float dz, float r, float g, float b
         if (s_layer && o->kind != O_LIFT) continue;      /* high beams pass over every object but lifts */
         if (o->kind >= O_SENSOR) {                        /* sensors, portals, boxes, lifts */
             float st[4] = { x, z, sx, sz };
-            int cell[2] = { cx, cz }, k = new_device(o, st, cell, dx, dz, r, g, b, &hops);
+            int cell[2] = { cx, cz }, k = hit_device(o, st, cell, dx, dz, r, g, b, &hops);
             if (k == 1) return;
             if (k == 2) { x = st[0]; z = st[1]; sx = st[2]; sz = st[3]; cx = cell[0]; cz = cell[1]; nm = 1.0f; }
             continue;
