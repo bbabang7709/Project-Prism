@@ -68,7 +68,8 @@ static int save(void)
     char path[512], tmp[520], text[MAXREC * 80];
     if (!path_of(path, sizeof path)) return -1;
     size_t n = 0;
-    for (int i = 0; i < s_nrec; i++) n += (size_t)snprintf(text + n, sizeof text - n, "%s %d\n", s_rec[i].file, s_rec[i].moves);
+    for (int i = 0; i < s_nrec; i++)                      /* one line under 80 bytes each: always fits */
+        n += (size_t)snprintf(text + n, sizeof text - n, "%s %d\n", s_rec[i].file, s_rec[i].moves);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return -1;

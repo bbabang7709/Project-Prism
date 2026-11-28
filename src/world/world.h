@@ -12,7 +12,8 @@
  *   name 빛의 신전        room name
  *   start 2 8 E          start cell (x z) and facing E S W N
  *   rot 6 2 2            starting angle 0-7 of the object at (x, z) (mirrors in 22.5 degree steps, emitters 45)
- *   coop 11 9            two-player room: solved while someone stands at (x, z) blocking light (skipped when solo). "coop" alone also works
+ *   coop 11 9            two-player room: solved while someone stands at (x, z) blocking light (skipped when solo).
+ *                        "coop" alone also works
  *   start2 12 4 W        player 2's start cell and facing (split rooms start each player in their own half)
  *   link 4 5 1           ties the plate/sensor/gate at (x, z) to link 1 (0-3, default 0).
  *                        a gate is open while every plate of its link is pressed and every sensor of it is lit
@@ -21,9 +22,11 @@
  *   tutorial             a tutorial room: a card walks each player through the basics step by step
  *   map                  the next 12 lines are the 16-column map
  *   map characters: . floor  # wall  | pillar  D door  g glass  E emitter  P prism  M mirror  S half mirror
- *             b blue filter  r red filter  R G B Y C V crystals (red, green, blue, yellow, cyan = green+blue, magenta = red+blue)
- *             _ plate  = gate (open while every plate is pressed and every sensor is lit; people or objects press plates)
- *             O sensor (lit by any light)  T portal (0 or 2 per room; light entering one leaves the other in the same direction)
+ *             b blue filter  r red filter
+ *             R G B Y C V crystals (red, green, blue, yellow, cyan = green+blue, magenta = red+blue)
+ *             _ plate (people or objects press it)  = gate (open while every plate is pressed and every sensor is lit)
+ *             O sensor (lit by any light)
+ *             T portal (0 or 2 per room; light entering one leaves the other in the same direction)
  *             K box (can be carried; stops light and presses plates)
  *             h hatch (people cannot pass, light can, objects put on it can be taken from either side)
  *             w low wall (knee high: stops people and low beams, high beams pass over)

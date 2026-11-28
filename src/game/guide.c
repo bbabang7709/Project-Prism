@@ -42,22 +42,35 @@ static int guide_goal(int x, int z)
 static void guide_start(const Player *me)
 {
     s_guide.on = 0;
-    if (me->hint_obj >= 0 && me->hint_obj < g_nobj && !g_obj[me->hint_obj].held) { s_guide.tx = g_obj[me->hint_obj].x; s_guide.tz = g_obj[me->hint_obj].z; }
-    else if (me->hint_x >= 0) { s_guide.tx = me->hint_x; s_guide.tz = me->hint_z; }
-    else return;                                          /* a text-only hint: nothing to point at */
+    if (me->hint_obj >= 0 && me->hint_obj < g_nobj && !g_obj[me->hint_obj].held) {
+        s_guide.tx = g_obj[me->hint_obj].x;               /* go to the marked object */
+        s_guide.tz = g_obj[me->hint_obj].z;
+    } else if (me->hint_x >= 0) {                         /* or to the marked cell */
+        s_guide.tx = me->hint_x;
+        s_guide.tz = me->hint_z;
+    } else {
+        return;                                           /* a text-only hint: nothing to point at */
+    }
     /* breadth-first search over floor cells from the player's cell */
     static short prev[ROOM_D][ROOM_W];
-    int qx[ROOM_W * ROOM_D], qz[ROOM_W * ROOM_D], head = 0, tail = 0, sx = (int)floorf(me->x), sz = (int)floorf(me->z), gx = -1, gz = -1;
+    int qx[ROOM_W * ROOM_D], qz[ROOM_W * ROOM_D], head = 0, tail = 0;   /* the queue of cells to visit */
+    int sx = (int)floorf(me->x), sz = (int)floorf(me->z);                /* start: the player's cell */
+    int gx = -1, gz = -1;                                                /* goal found */
     for (int z = 0; z < ROOM_D; z++)
         for (int x = 0; x < ROOM_W; x++) prev[z][x] = -1;
-    if ((unsigned)sx < ROOM_W && (unsigned)sz < ROOM_D) { prev[sz][sx] = (short)(sz * ROOM_W + sx); qx[tail] = sx; qz[tail++] = sz; }
+    if ((unsigned)sx < ROOM_W && (unsigned)sz < ROOM_D) {
+        prev[sz][sx] = (short)(sz * ROOM_W + sx);
+        qx[tail] = sx;
+        qz[tail++] = sz;
+    }
     while (head < tail && gx < 0) {
         int x = qx[head], z = qz[head++];
         if (guide_goal(x, z)) { gx = x; gz = z; break; }
         static const int D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
         for (int k = 0; k < 4; k++) {
             int nx = x + D[k][0], nz = z + D[k][1];
-            if ((unsigned)nx >= ROOM_W || (unsigned)nz >= ROOM_D || prev[nz][nx] >= 0 || !guide_walkable(nx, nz)) continue;
+            if ((unsigned)nx >= ROOM_W || (unsigned)nz >= ROOM_D) continue;
+            if (prev[nz][nx] >= 0 || !guide_walkable(nx, nz)) continue;
             prev[nz][nx] = (short)(z * ROOM_W + x);
             qx[tail] = nx; qz[tail++] = nz;
         }
@@ -99,7 +112,8 @@ void guide_tick(float dt)
     s_guide.bob += dt;
     float step = GUIDE_SPEED * dt;
     while (step > 0 && s_guide.i < s_guide.n) {           /* follow the path through cell centres */
-        float cx = (float)s_guide.px[s_guide.i] + 0.5f - s_guide.x, cz = (float)s_guide.pz[s_guide.i] + 0.5f - s_guide.z;
+        float cx = (float)s_guide.px[s_guide.i] + 0.5f - s_guide.x;   /* to the next cell centre */
+        float cz = (float)s_guide.pz[s_guide.i] + 0.5f - s_guide.z;
         float d = sqrtf(cx * cx + cz * cz);
         if (d <= step) { s_guide.x += cx; s_guide.z += cz; step -= d; s_guide.i++; continue; }
         s_guide.x += cx / d * step; s_guide.z += cz / d * step;

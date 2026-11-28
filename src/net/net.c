@@ -22,7 +22,9 @@
 
 enum { M_HELLO = 1, M_WELCOME, M_LEVEL, M_STATE, M_INPUT, M_ACTION, M_BYE };
 #define MAGIC 0x5052534Du                 /* 'PRSM' */
-#define VERSION 9                         /* 2 play time, 3 sensors/portals/boxes, 4 undo, 5 hint, 6 split rooms, 7 mouse look, 8 jump height, 9 tutorial step, long messages, lifts */
+/* protocol version, raised whenever a message changes: 2 play time, 3 sensors/portals/boxes, 4 undo, 5 hint,
+ * 6 split rooms, 7 mouse look, 8 jump height, 9 tutorial step, long messages, lifts */
+#define VERSION 9
 #define MAXMSG 2048
 
 typedef struct {
@@ -57,7 +59,11 @@ static void put8(Buf *w, unsigned v) { if (w->n < MAXMSG) w->b[w->n++] = (unsign
 static void put16(Buf *w, unsigned v) { put8(w, v >> 8); put8(w, v); }
 static void put32(Buf *w, uint32_t v) { put16(w, v >> 16); put16(w, v & 0xFFFF); }
 static void putf(Buf *w, float f) { uint32_t u; memcpy(&u, &f, 4); put32(w, u); }
-static void putbytes(Buf *w, const void *p, int n) { for (int i = 0; i < n; i++) put8(w, ((const unsigned char *)p)[i]); }
+static void putbytes(Buf *w, const void *p, int n)
+{
+    const unsigned char *b = p;
+    for (int i = 0; i < n; i++) put8(w, b[i]);
+}
 
 static unsigned get8(Rd *r) { if (r->i >= r->n) { r->bad = 1; return 0; } return r->p[r->i++]; }
 static unsigned get16(Rd *r) { unsigned h = get8(r); return h << 8 | get8(r); }
@@ -71,7 +77,11 @@ static int finite_f(float f)
     memcpy(&u, &f, 4);
     return (u >> 23 & 0xFF) != 0xFF;
 }
-static void getbytes(Rd *r, void *p, int n) { for (int i = 0; i < n; i++) ((unsigned char *)p)[i] = (unsigned char)get8(r); }
+static void getbytes(Rd *r, void *p, int n)
+{
+    unsigned char *b = p;
+    for (int i = 0; i < n; i++) b[i] = (unsigned char)get8(r);
+}
 
 /* send a whole message; if the send buffer is full, wait a little (up to 200 ms) */
 static int send_msg(int fd, int type, const Buf *w)
@@ -196,8 +206,12 @@ static void apply_level(Rd *r)
     lv.face2 = (char)get8(r);
     if (r->bad) return;
     char err[160];
-    if (lv.sx >= ROOM_W || lv.sz >= ROOM_D || (lv.has_start2 && (lv.sx2 >= ROOM_W || lv.sz2 >= ROOM_D || !strchr("ESWN", lv.face2) || !lv.face2)) ||
-        world_check_level(&lv, err, sizeof err) < 0) { r->bad = 1; return; }
+    int bad_start = lv.sx >= ROOM_W || lv.sz >= ROOM_D;
+    int bad_start2 = lv.has_start2 && (lv.sx2 >= ROOM_W || lv.sz2 >= ROOM_D || !lv.face2 || !strchr("ESWN", lv.face2));
+    if (bad_start || bad_start2 || world_check_level(&lv, err, sizeof err) < 0) {
+        r->bad = 1;
+        return;
+    }
     for (int z = 0; z < ROOM_D; z++)
         for (int x = 0; x < ROOM_W; x++) lv.rot[z][x] &= 7;
     g_levels[idx] = lv;
@@ -205,6 +219,20 @@ static void apply_level(Rd *r)
     g_cur_level = idx;
     load_level();
     s_got_level = 1;
+}
+
+/* range-check a player's state as it arrived: object numbers index arrays on screen and coordinates
+ * become cell numbers. yaw and pitch are checked before they are used */
+static int player_state_ok(const Player *p, float yaw, float pitch)
+{
+    if (!finite_f(p->x) || !finite_f(p->z) || !finite_f(p->y) || !finite_f(yaw) || !finite_f(pitch)) return 0;
+    if (p->y < 0 || p->y > JUMP_MAX) return 0;
+    if (p->x < 0 || p->z < 0 || p->x > ROOM_W || p->z > ROOM_D) return 0;
+    if (p->carry < -1 || p->carry >= g_nobj || p->tobj < -1 || p->tobj >= g_nobj) return 0;
+    if (p->tx < -1 || p->tx >= ROOM_W || p->tz < -1 || p->tz >= ROOM_D) return 0;
+    if (p->hint_obj < -1 || p->hint_obj >= g_nobj) return 0;
+    if (p->hint_x < -1 || p->hint_x >= ROOM_W || p->hint_z < -1 || p->hint_z >= ROOM_D) return 0;
+    return p->tut <= TUT_STEPS;
 }
 
 static void apply_state(Rd *r)
@@ -232,12 +260,10 @@ static void apply_state(Rd *r)
         p->hint_x = (signed char)get8(r);
         p->hint_z = (signed char)get8(r);
         p->tut = (int)get8(r);
-        /* range-check what arrived: object numbers index arrays on screen and coordinates become cell numbers */
-        if (!finite_f(p->x) || !finite_f(p->z) || !finite_f(yw) || !finite_f(pt) || !finite_f(p->y) || p->y < 0 || p->y > JUMP_MAX ||
-            p->x < 0 || p->z < 0 || p->x > ROOM_W || p->z > ROOM_D ||
-            p->carry < -1 || p->carry >= g_nobj || p->tobj < -1 || p->tobj >= g_nobj ||
-            p->tx < -1 || p->tx >= ROOM_W || p->tz < -1 || p->tz >= ROOM_D ||
-            p->hint_obj < -1 || p->hint_obj >= g_nobj || p->hint_x < -1 || p->hint_x >= ROOM_W || p->hint_z < -1 || p->hint_z >= ROOM_D || p->tut > TUT_STEPS) { r->bad = 1; return; }
+        if (!player_state_ok(p, yw, pt)) {
+            r->bad = 1;
+            return;
+        }
     }
     int seq = (int)get16(r), ml = (int)get16(r);
     char msg[sizeof g_pl[0].msg];
@@ -390,7 +416,11 @@ int net_host(int port, char *err, size_t errlen)
     if (s_listen < 0) { snprintf(err, errlen, "socket: %s", strerror(errno)); return -1; }
     int one = 1;
     setsockopt(s_listen, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
+    struct sockaddr_in a = {
+        .sin_family = AF_INET,
+        .sin_port = htons((uint16_t)port),
+        .sin_addr.s_addr = htonl(INADDR_ANY),
+    };
     if (bind(s_listen, (struct sockaddr *)&a, sizeof a) < 0 || listen(s_listen, 2) < 0) {
         snprintf(err, errlen, "포트 %d를 열 수 없습니다: %s", port, strerror(errno));
         close(s_listen);
@@ -465,9 +495,16 @@ int net_join(const char *addr, char *err, size_t errlen)
     while (!(s_peer.ready && s_got_level && s_got_state)) {
         int64_t left = until - now_ms();
         struct pollfd p = { s_peer.fd, POLLIN, 0 };
-        if (left <= 0 || poll(&p, 1, (int)left) <= 0) { snprintf(err, errlen, "호스트가 응답하지 않습니다"); return -1; }
+        if (left <= 0 || poll(&p, 1, (int)left) <= 0) {
+            snprintf(err, errlen, "호스트가 응답하지 않습니다");
+            return -1;
+        }
         read_peer();
-        if (s_lost[0] || s_peer.fd < 0) { snprintf(err, errlen, "%s", s_lost[0] ? s_lost : "접속이 끊어졌습니다"); return -1; }
+        if (s_lost[0] || s_peer.fd < 0) {
+            snprintf(err, errlen, "%s", s_lost[0] ? s_lost : "접속이 끊어졌습니다");
+            return -1;
+        }
+
     }
     return 0;
 }

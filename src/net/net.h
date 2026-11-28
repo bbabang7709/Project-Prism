@@ -6,7 +6,8 @@
  *
  * Message: [type 1 byte][length 2 bytes][body]  (network byte order, floats sent as their bits)
  *   joiner -> host    HELLO  magic 'PRSM', version
- *                     INPUT  held keys, view mode, walking reference (every tick); with mouse look, also the view (yaw, pitch)
+ *                     INPUT  held keys, view mode, walking reference (every tick);
+ *                            with mouse look, also the view (yaw, pitch)
  *                     ACTION take/place, turn, reset, undo, hint, jump
  *   host -> joiner    WELCOME player number
  *                     LEVEL  the room map (on joining and when the room changes)

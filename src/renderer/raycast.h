@@ -34,7 +34,10 @@ void raycast_prepare(const Seg *seg, int nseg, const Body *body, int nbody, floa
 static inline uint32_t pack(float r, float g, float b)
 {
     int R = (int)r, G = (int)g, B = (int)b;
-    return (uint32_t)((R > 255 ? 255 : R < 0 ? 0 : R) << 16 | (G > 255 ? 255 : G < 0 ? 0 : G) << 8 | (B > 255 ? 255 : B < 0 ? 0 : B));
+    R = R > 255 ? 255 : R < 0 ? 0 : R;
+    G = G > 255 ? 255 : G < 0 ? 0 : G;
+    B = B > 255 ? 255 : B < 0 ? 0 : B;
+    return (uint32_t)(R << 16 | G << 8 | B);
 }
 
 /* frame data and result buffers used only inside the renderer (g_pix is public in renderer.h) */

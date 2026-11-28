@@ -15,10 +15,11 @@ static void usage(const char *prog)
     int pad = (int)strlen(prog);
     fprintf(stderr,
             "usage: %s [--host [port] | --join addr[:port]] [--levels dir] [--level n] [--halfblock] [--full-res]\n"
-            "       %*s [--check] [--solve] [--shot file.ppm|file.png [yaw pitch [dist]]] [--size w h] [--fp x z yaw pitch] [--select n]\n"
+            "       %*s [--check] [--solve] [--shot file.ppm|file.png [yaw pitch [dist]]] [--size w h]\n"
+            "       %*s [--fp x z yaw pitch] [--select n] [--guide n] [--bench n] [--icon n]\n"
             "       %*s [--term-shot file.png cols rows]\n"
             "       옵션 없이 실행하면 시작 메뉴가 열립니다\n",
-            prog, pad, "", pad, "");
+            prog, pad, "", pad, "", pad, "");
 }
 
 /* the argument after argv[i] is a value, not the next option */
@@ -105,7 +106,8 @@ int options_parse(int argc, char **argv, Options *o)
         }
     }
 
-    if ((o->join || o->host_port) && options_devmode(o)) return fail("--host/--join은 --check/--shot과 함께 쓸 수 없습니다");
+    if ((o->join || o->host_port) && options_devmode(o))
+        return fail("--host/--join은 --check/--shot과 함께 쓸 수 없습니다");
     if (o->join && o->host_port) return fail("--host와 --join은 함께 쓸 수 없습니다");
     return 0;
 }

@@ -40,10 +40,20 @@ static void autores_update(float ms)
 {
     s_ema = s_ema == 0 ? ms : s_ema * 0.9f + ms * 0.1f;
     if (!g_autores) return;
-    if (s_cool > 0) { s_cool--; return; }
+    if (s_cool > 0) {                                     /* wait a little after each change */
+        s_cool--;
+        return;
+    }
     float k = RES_STEP[s_res] * RES_STEP[s_res];          /* render time scales with the pixel count */
-    if (s_ema > 22 && s_res < NRES - 1) { s_res++; s_ema *= RES_STEP[s_res] * RES_STEP[s_res] / k; s_cool = 15; }
-    else if (s_res > 0 && s_ema * RES_STEP[s_res - 1] * RES_STEP[s_res - 1] / k < 12) { s_res--; s_ema *= RES_STEP[s_res] * RES_STEP[s_res] / k; s_cool = 60; }
+    if (s_ema > 22 && s_res < NRES - 1) {                 /* too slow: fewer pixels */
+        s_res++;
+        s_ema *= RES_STEP[s_res] * RES_STEP[s_res] / k;   /* the time expected at the new size */
+        s_cool = 15;
+    } else if (s_res > 0 && s_ema * RES_STEP[s_res - 1] * RES_STEP[s_res - 1] / k < 12) {   /* room for more */
+        s_res--;
+        s_ema *= RES_STEP[s_res] * RES_STEP[s_res] / k;
+        s_cool = 60;
+    }
 }
 
 /* bilinear upscale of g_pix (sw x sh) to W x H, in place through s_up */
@@ -63,7 +73,9 @@ static void upscale(int sw, int sh, int W, int H)
             int iwx = 256 - wx;
             uint32_t a = g_pix[y0][x0], b = g_pix[y0][x1], c = g_pix[y1][x0], d = g_pix[y1][x1], out = 0;
             for (int s = 0; s < 24; s += 8) {
-                int v = ((int)(a >> s & 255) * iwx + (int)(b >> s & 255) * wx) * iwy + ((int)(c >> s & 255) * iwx + (int)(d >> s & 255) * wx) * wy;
+                int top = (int)(a >> s & 255) * iwx + (int)(b >> s & 255) * wx;
+                int bottom = (int)(c >> s & 255) * iwx + (int)(d >> s & 255) * wx;
+                int v = top * iwy + bottom * wy;
                 out |= (uint32_t)(v >> 16) << s;
             }
             s_up[y][x] = out;
@@ -93,8 +105,10 @@ static void draw_perf(int fps)
     }
     ui_text(3, y++, UI_TEXT, UI_CLEAR, "빛 계산 %.2fms  (빛줄기 %d개)", g_sim_us / 1000.0f, g_nseg);
     int full = changed > 0 ? (int)((long long)bytes * cells / changed) : bytes;
-    ui_text(3, y++, UI_TEXT, UI_CLEAR, "출력 %.1fKB  바뀐 칸 %d/%d (%d%%)", bytes / 1024.0f, changed, cells, cells ? changed * 100 / cells : 0);
-    ui_text(3, y++, UI_DIM, UI_CLEAR, "전체를 다시 그리면 약 %.0fKB → %d%% 아낌", full / 1024.0f, full ? 100 - bytes * 100 / full : 0);
+    int changed_pct = cells ? changed * 100 / cells : 0, saved_pct = full ? 100 - bytes * 100 / full : 0;
+    ui_text(3, y++, UI_TEXT, UI_CLEAR, "출력 %.1fKB  바뀐 칸 %d/%d (%d%%)",
+            bytes / 1024.0f, changed, cells, changed_pct);
+    ui_text(3, y++, UI_DIM, UI_CLEAR, "전체를 다시 그리면 약 %.0fKB → %d%% 아낌", full / 1024.0f, saved_pct);
 }
 int hud_quad(void) { return g_quad; }
 void hud_set_quad(int on) { g_quad = on; }
@@ -103,14 +117,18 @@ void hud_set_quad(int on) { g_quad = on; }
 
 /* quadrant block characters: bit 1 top left, 2 top right, 4 bottom left, 8 bottom right are the foreground colour */
 static const char *QUAD[16] = {
-    " ", "\xE2\x96\x98", "\xE2\x96\x9D", "\xE2\x96\x80", "\xE2\x96\x96", "\xE2\x96\x8C", "\xE2\x96\x9E", "\xE2\x96\x9B",
-    "\xE2\x96\x97", "\xE2\x96\x9A", "\xE2\x96\x90", "\xE2\x96\x9C", "\xE2\x96\x84", "\xE2\x96\x99", "\xE2\x96\x9F", "\xE2\x96\x88",
+    " ",            "\xE2\x96\x98", "\xE2\x96\x9D", "\xE2\x96\x80",
+    "\xE2\x96\x96", "\xE2\x96\x8C", "\xE2\x96\x9E", "\xE2\x96\x9B",
+    "\xE2\x96\x97", "\xE2\x96\x9A", "\xE2\x96\x90", "\xE2\x96\x9C",
+    "\xE2\x96\x84", "\xE2\x96\x99", "\xE2\x96\x9F", "\xE2\x96\x88",
 };
 
 static uint32_t scale_k(uint32_t c, int k)
 {
     if (k >= 256) return c;
-    unsigned r = (c >> 16 & 255) * (unsigned)k >> 8, g = (c >> 8 & 255) * (unsigned)k >> 8, b = (c & 255) * (unsigned)k >> 8;
+    unsigned r = (c >> 16 & 255) * (unsigned)k >> 8;
+    unsigned g = (c >> 8 & 255) * (unsigned)k >> 8;
+    unsigned b = (c & 255) * (unsigned)k >> 8;
     return r << 16 | g << 8 | b;
 }
 
@@ -135,7 +153,9 @@ static void quad_cell(const uint32_t p[4], VCell *v)
         float s[2][3] = { { 0 } }, n[2] = { 0 };
         for (int i = 0; i < 4; i++) {
             int gi = (m >> i) & 1;
-            s[gi][0] += (float)(p[i] >> 16 & 255); s[gi][1] += (float)(p[i] >> 8 & 255); s[gi][2] += (float)(p[i] & 255);
+            s[gi][0] += (float)(p[i] >> 16 & 255);
+            s[gi][1] += (float)(p[i] >> 8 & 255);
+            s[gi][2] += (float)(p[i] & 255);
             n[gi]++;
         }
         for (int gi = 0; gi < 2; gi++)
@@ -143,7 +163,9 @@ static void quad_cell(const uint32_t p[4], VCell *v)
         float err = 0;
         for (int i = 0; i < 4; i++) {
             int gi = (m >> i) & 1;
-            float dr = (float)(p[i] >> 16 & 255) - s[gi][0], dg = (float)(p[i] >> 8 & 255) - s[gi][1], db = (float)(p[i] & 255) - s[gi][2];
+            float dr = (float)(p[i] >> 16 & 255) - s[gi][0];
+            float dg = (float)(p[i] >> 8 & 255) - s[gi][1];
+            float db = (float)(p[i] & 255) - s[gi][2];
             err += dr * dr * 0.3f + dg * dg * 0.59f + db * db * 0.11f;   /* perceived brightness weights */
         }
         if (err < best_err - 1e-3f) {
@@ -225,9 +247,10 @@ static void draw_scene(int frame, const Player *me, const Layout *L)
             if (k) g_pix[cy + k][cx] = 0xE8E8E8;
     }
     if (L->show_carry) {                                  /* the held object in 3D, seen from where you look */
-        int cw = g_quad ? 2 : 1;
-        renderer_icon(me->carry, (L->carry_x + 1) * cw, (L->carry_y + 1) * 2, (L->carry_w - 2) * cw, (L->carry_h - 2) * 2,
-                      view.paspect, me->fp ? me->yaw : cam_yaw);
+        int cw = g_quad ? 2 : 1;                          /* pixels per cell across */
+        int px = (L->carry_x + 1) * cw, py = (L->carry_y + 1) * 2;      /* inside the frame */
+        int pw = (L->carry_w - 2) * cw, ph = (L->carry_h - 2) * 2;
+        renderer_icon(me->carry, px, py, pw, ph, view.paspect, me->fp ? me->yaw : cam_yaw);
     }
     hud_blit(256);
 }
@@ -260,7 +283,10 @@ static void draw_end_screen(void)
 static uint32_t crystal_mark_colour(const Obj *o)
 {
     float k = o->lit ? 255 : 80, base = o->lit ? 0 : 36;
-    return (uint32_t)(base + o->col[0] * k) << 16 | (uint32_t)(base + o->col[1] * k) << 8 | (uint32_t)(base + o->col[2] * k);
+    uint32_t r = (uint32_t)(base + o->col[0] * k);
+    uint32_t g = (uint32_t)(base + o->col[1] * k);
+    uint32_t b = (uint32_t)(base + o->col[2] * k);
+    return r << 16 | g << 8 | b;
 }
 
 /* top left: room number and name; one diamond per crystal and the door. Returns the panel's right edge */
@@ -284,7 +310,8 @@ static int draw_room_panel(void)
 
     x = 3;
     for (int i = 0; i < g_nobj; i++)
-        if (g_obj[i].kind == O_CRYSTAL) x += ui_text(x, 3, crystal_mark_colour(&g_obj[i]), UI_CLEAR, "%s", g_obj[i].lit ? "◆" : "◇");
+        if (g_obj[i].kind == O_CRYSTAL)
+            x += ui_text(x, 3, crystal_mark_colour(&g_obj[i]), UI_CLEAR, "%s", g_obj[i].lit ? "◆" : "◇");
     x += ui_text(x, 3, UI_DIM, UI_CLEAR, "%s", count) + 2;
     x += ui_text(x, 3, UI_FAINT, UI_CLEAR, "·") + 2;
     ui_text(x, 3, g_solved ? UI_OK : UI_DIM, UI_CLEAR, "%s", door);
@@ -296,7 +323,8 @@ static int draw_room_panel(void)
 static int draw_status_panel(const Player *me, int fps, const char *net, int room_right)
 {
     char status[64];
-    snprintf(status, sizeof status, "%s · 키 %s · %d fps", me->fp ? "1인칭" : "내려다보기", input_win32() ? "누름/뗌" : "탭", fps);
+    const char *view = me->fp ? "1인칭" : "내려다보기", *keys = input_win32() ? "누름/뗌" : "탭";
+    snprintf(status, sizeof status, "%s · 키 %s · %d fps", view, keys, fps);
     int sw = term_str_w(status), nw = net ? term_str_w(net) : 0;
     int bw = (sw > nw ? sw : nw) + 4, bx = g_cols - 1 - bw;
     if (bx <= room_right + 1) return g_cols;
@@ -351,11 +379,19 @@ static void draw_carry_frame(const Player *me, const Layout *L)
 /* the action keys, most needed first (movement keys are on the menu's controls page); what does not fit is left out */
 static void draw_help_line(const Player *me)
 {
-    static const char *FP[] = { "F", "들기", "Q E", "돌리기", "Tab", "시점", "Z", "되돌리기", "I", "힌트", "ESC", "메뉴", "R", "처음", "H", "숨기기" };
-    static const char *FP_MOUSE[] = { "F", "들기", "Q E", "돌리기", "Tab", "시점", "V", "마우스", "Z", "되돌리기", "I", "힌트",
-                                      "ESC", "메뉴", "R", "처음", "H", "숨기기" };
-    static const char *TOP[] = { "F", "들기", "Q E", "돌리기", "Tab", "1인칭", "←→", "카메라", "↑↓", "기울기", "ESC", "메뉴",
-                                 "+ -", "확대", "Z", "되돌리기", "I", "힌트", "R", "처음" };
+    static const char *FP[] = {
+        "F", "들기", "Q E", "돌리기", "Tab", "시점", "Z", "되돌리기",
+        "I", "힌트", "ESC", "메뉴", "R", "처음", "H", "숨기기",
+    };
+    static const char *FP_MOUSE[] = {
+        "F", "들기", "Q E", "돌리기", "Tab", "시점", "V", "마우스", "Z", "되돌리기",
+        "I", "힌트", "ESC", "메뉴", "R", "처음", "H", "숨기기",
+    };
+    static const char *TOP[] = {
+        "F", "들기", "Q E", "돌리기", "Tab", "1인칭", "←→", "카메라", "↑↓", "기울기",
+        "ESC", "메뉴", "+ -", "확대", "Z", "되돌리기", "I", "힌트", "R", "처음",
+    };
+
     ui_shade(0, g_rows - 1, g_cols, 1, 225);
     if (!me->fp) ui_keys(2, g_rows - 1, UI_CLEAR, TOP, 10);
     else if (bridge_connected()) ui_keys(2, g_rows - 1, UI_CLEAR, FP_MOUSE, 9);   /* V only with the mouse helper */

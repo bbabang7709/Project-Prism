@@ -87,7 +87,8 @@ static void bench(const View *view, int W, int H, int n, int nthreads)
         sum += ms;
         if (ms < best) best = ms;
     }
-    printf("bench: %d frames of %dx%d px, average %.2f ms, best %.2f ms, %d threads\n", n, W, H, sum / n, best, nthreads);
+    printf("bench: %d frames of %dx%d px, average %.2f ms, best %.2f ms, %d threads\n",
+           n, W, H, sum / n, best, nthreads);
 }
 
 static int ends_with(const char *s, const char *tail)

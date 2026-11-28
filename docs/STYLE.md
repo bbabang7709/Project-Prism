@@ -57,6 +57,7 @@ float b = to_x * dx + to_z * dz;
 ## 커밋 전에
 
 - `make`에서 경고가 없어야 합니다(`-Wall -Wextra`).
+- `make style`이 통과해야 합니다(한 줄 120칸, 탭, 줄 끝 공백).
 - `make test`가 통과해야 합니다. 화면을 일부러 바꿨으면 "다름"이 나온 이미지를 `tests/out/ref`, `tests/out/new`에서 눈으로 확인합니다.
 - 메모리를 다루는 코드를 고쳤으면 `make sanitize`로 만든 `prism-san`으로 한 번 실행해 봅니다.
 - 커밋 제목은 영어 명령형(`Add ...`, `Split ...`, `Fix ...`)으로 쓰고, 본문에 왜 바꿨는지와 어떻게 확인했는지를 적습니다.

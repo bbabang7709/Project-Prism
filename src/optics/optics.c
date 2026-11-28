@@ -34,11 +34,15 @@ static int beam_blocked(int x, int z)
     int b = g_blk[1 + s_layer][z][x];                    /* the voxel row the beam runs through */
     return b == B_WALL || b == B_DOOR || b == B_GATE;
 }
-static int is_glass(int x, int z) { return x >= 0 && z >= 0 && x < ROOM_W && z < ROOM_D && g_blk[1 + s_layer][z][x] == B_GLASS; }
+static int is_glass(int x, int z)
+{
+    return x >= 0 && z >= 0 && x < ROOM_W && z < ROOM_D && g_blk[1 + s_layer][z][x] == B_GLASS;
+}
 
 static void add_seg(float x0, float z0, float x1, float z1, float r, float g, float b)
 {
-    if (g_nseg < MAXSEG && (fabsf(x1 - x0) + fabsf(z1 - z0)) > 1e-4f) g_seg[g_nseg++] = (Seg){ x0, z0, x1, z1, r, g, b, s_layer };
+    if (g_nseg >= MAXSEG || fabsf(x1 - x0) + fabsf(z1 - z0) <= 1e-4f) return;   /* full, or too short to see */
+    g_seg[g_nseg++] = (Seg){ x0, z0, x1, z1, r, g, b, s_layer };
 }
 
 static void rot2(float *dx, float *dz, float a)
@@ -231,7 +235,8 @@ static int meet_device(Beam *b, Obj *o)
     return GO_ON;
 }
 
-/* where the beam meets a mirror's plane (through the cell centre) inside this cell and within the panel; 0 if it misses */
+/* where the beam meets a mirror's plane (through the cell centre) inside this cell and within the panel;
+ * 0 if it misses */
 static int mirror_contact(const Beam *b, const Obj *o, float *qx, float *qz)
 {
     float ccx = (float)b->cx + 0.5f, ccz = (float)b->cz + 0.5f;
@@ -307,7 +312,8 @@ static int meet_prism(Beam *b, float qx, float qz)
 static int meet_optic(Beam *b, Obj *o)
 {
     float qx, qz;
-    int touches = o->kind == O_MIRROR || o->kind == O_SPLIT ? mirror_contact(b, o, &qx, &qz) : centre_contact(b, o, &qx, &qz);
+    int flat = o->kind == O_MIRROR || o->kind == O_SPLIT;
+    int touches = flat ? mirror_contact(b, o, &qx, &qz) : centre_contact(b, o, &qx, &qz);
     if (!touches) return GO_ON;
     switch (o->kind) {
     case O_EMIT:                                          /* another emitter's body stops it */
@@ -395,7 +401,8 @@ int optics_simulate(const Body *bodies, int nbody)
             Obj *o = &g_obj[i];
             s_layer = 0;                                  /* emitters shoot low beams */
             float dx = cosf((float)o->rot * PI / 4), dz = sinf((float)o->rot * PI / 4);
-            beam((float)o->x + 0.5f + dx * 0.3f, (float)o->z + 0.5f + dz * 0.3f, dx, dz, o->col[0], o->col[1], o->col[2], 0);
+            float x = (float)o->x + 0.5f + dx * 0.3f, z = (float)o->z + 0.5f + dz * 0.3f;   /* from the nozzle */
+            beam(x, z, dx, dz, o->col[0], o->col[1], o->col[2], 0);
         }
     int all = 1, n = 0;
     for (int i = 0; i < g_nobj; i++)

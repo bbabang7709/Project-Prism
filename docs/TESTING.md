@@ -1,6 +1,6 @@
 # 시험, 메모리 검사, 명령행 옵션
 
-회귀 시험(`make test`), 방 풀이 확인(`make check`), AddressSanitizer 빌드, 모든 명령행 옵션입니다.
+회귀 시험(`make test`), 방 풀이 확인(`make check`), 코드 형식 확인(`make style`), AddressSanitizer 빌드, 모든 명령행 옵션입니다.
 
 [← README로 돌아가기](../README.md)
 
@@ -40,6 +40,17 @@ make test REF=HEAD~3      # 원하는 커밋과 비교
 
 - zip으로 받은 사본처럼 `.git`이 없거나 `REF`가 가리키는 커밋이 없으면, `make test`는 기준 비교를 건너뛰고 방 풀이 확인만 합니다(`기준 비교는 건너뜁니다`라고 표시).
 - `make check`는 언제나 방 풀이 확인만 합니다(`tests/out/baseline -`). 방 파일을 고친 뒤 빠르게 확인할 때 씁니다.
+
+## 코드 형식 확인 (`make style`)
+
+```bash
+make style
+```
+
+C로 작성한 검사 프로그램(`tests/style.c`)이 `src/`, `tests/`, `tools/`의 `.c`, `.h` 파일을 읽어 [STYLE.md](STYLE.md)의 형식 규칙 중 프로그램이 확인할 수 있는 것을 봅니다. 맞지 않는 곳은 `파일:줄`로 알려 주고 종료 코드 1로 끝납니다.
+
+- 한 줄이 120칸을 넘는 곳 (한글처럼 두 칸을 차지하는 글자는 터미널 출력과 같은 규칙으로 2칸)
+- 탭 문자, 줄 끝 공백
 
 ## 메모리 오류 검사 빌드
 

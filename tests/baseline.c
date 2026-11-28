@@ -143,7 +143,8 @@ static int run(const char *bin, const char *dir, const char *args, const char *s
 
 /* ---------- comparing ---------- */
 
-/* blank out what changes every run: ", 1.2 ms with" -> ", X ms with", "/ref/" and "/new/" -> "/X/" (the rest of the path is the same) */
+/* blank out what changes every run: ", 1.2 ms with" -> ", X ms with", and "/ref/" and "/new/" -> "/X/"
+ * (the rest of the path is the same) */
 static void normalize(char *s)
 {
     char *w = s;
@@ -285,7 +286,10 @@ int main(int argc, char **argv)
     if (a < argc && !strcmp(argv[a], "--exact")) { g_exact = 1; a++; }
     const char *ref = a < argc ? argv[a] : OUT "/prism_ref", *new = "./prism";
     int compare = strcmp(ref, "-") != 0;
-    if (compare && !exists(ref)) { fprintf(stderr, "기준 실행 파일이 없습니다: %s (make test로 실행하세요)\n", ref); return 2; }
+    if (compare && !exists(ref)) {
+        fprintf(stderr, "기준 실행 파일이 없습니다: %s (make test로 실행하세요)\n", ref);
+        return 2;
+    }
     if (!exists(new)) { fprintf(stderr, "먼저 make 하세요: %s 없음\n", new); return 2; }
     if (!getcwd(g_root, sizeof g_root)) { perror("getcwd"); return 2; }
     make_dir(OUT);

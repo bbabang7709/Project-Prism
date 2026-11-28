@@ -280,13 +280,15 @@ static void toggle_mouse_look(void)
         return;
     }
     s_look = !s_look;                                     /* the pointer lock follows (mouse_look_update) */
-    game_message(g_me, s_look ? "마우스 시선 켜짐: 마우스로 둘러봐요 (V로 끄기)" : "마우스 시선 꺼짐: 포인터가 풀렸어요 (V로 켜기)");
+    if (s_look) game_message(g_me, "마우스 시선 켜짐: 마우스로 둘러봐요 (V로 끄기)");
+    else game_message(g_me, "마우스 시선 꺼짐: 포인터가 풀렸어요 (V로 켜기)");
 }
 
 static void toggle_display_mode(void)
 {
     hud_set_quad(!hud_quad());
-    game_message(g_me, hud_quad() ? "선명한 화면: 한 칸에 2×2 픽셀" : "반블록 화면: 한 칸에 1×2 픽셀 (블록 글자 이음매가 보이면)");
+    if (hud_quad()) game_message(g_me, "선명한 화면: 한 칸에 2×2 픽셀");
+    else game_message(g_me, "반블록 화면: 한 칸에 1×2 픽셀 (블록 글자 이음매가 보이면)");
 }
 
 static void play_press(int vk)
@@ -348,7 +350,8 @@ static void mouse_look_update(void)
     /* tell the helper again when it (re)connects or the window comes to the front */
     if (want != was_want || conn != was_conn) {
         bridge_send(want ? 'L' : 'U');
-        if (conn && !was_conn && s_screen == SCREEN_PLAY) game_message(g_me, "마우스 시선 연결됨: 마우스로 둘러봐요 (V로 끄기)");
+        if (conn && !was_conn && s_screen == SCREEN_PLAY)
+            game_message(g_me, "마우스 시선 연결됨: 마우스로 둘러봐요 (V로 끄기)");
         was_want = want;
         was_conn = conn;
     }

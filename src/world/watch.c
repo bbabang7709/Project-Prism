@@ -45,7 +45,9 @@ int watch_start(void)
     watch_loaded();
     if (s_ifd >= 0) return s_ifd;
     s_ifd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-    if (s_ifd >= 0 && inotify_add_watch(s_ifd, g_level_dir, IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE) < 0) {
+    /* a file saved, renamed in or out, removed or created */
+    uint32_t events = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE;
+    if (s_ifd >= 0 && inotify_add_watch(s_ifd, g_level_dir, events) < 0) {
         close(s_ifd);                                        /* no level folder (built-in room): fingerprint only */
         s_ifd = -1;
     }

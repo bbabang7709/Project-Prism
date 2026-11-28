@@ -68,7 +68,8 @@ extern int g_sim_us;                    /* time of the last game_simulate (light
 void game_find_target(int p);           /* recompute the object player p aims at and the cell to place on */
 void game_message(int p, const char *fmt, ...) __attribute__((format(printf, 2, 3)));   /* p < 0: everyone */
 int game_body_on_cell(const Player *p, int x, int z);   /* does player p's body (a circle) overlap cell (x, z) */
-/* the Korean particle after an object kind's name: a ("을", "은", "이") after a final consonant, else b ("를", "는", "가") */
+/* the Korean particle after an object kind's name: a ("을", "은", "이") after a final consonant,
+ * else b ("를", "는", "가") */
 const char *kind_josa(int kind, const char *a, const char *b);
 
 void game_join(int p);                  /* a player joined slot p (stands next to the start cell) */

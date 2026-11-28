@@ -122,7 +122,8 @@ static int hint_move(int p, const Solution *s)
     for (int i = 0; i < g_nobj; i++) {
         const Obj *o = &g_obj[i];
         if (o->held || (o->x == s->x[i] && o->z == s->z[i])) continue;
-        set_hint(p, i, s->x[i], s->z[i], "테두리 친 %s%s 노란 칸으로 옮기세요", KIND_NAME[o->kind], kind_josa(o->kind, "을", "를"));
+        set_hint(p, i, s->x[i], s->z[i], "테두리 친 %s%s 노란 칸으로 옮기세요",
+                 KIND_NAME[o->kind], kind_josa(o->kind, "을", "를"));
         return 1;
     }
     return 0;
@@ -149,12 +150,14 @@ static int hint_stand(int p)
 {
     const Level *lv = &g_levels[g_cur_level];
     for (int k = 0; k < 2; k++) {
-        int has = k ? lv->has_stand2 : lv->has_stand, x = k ? lv->stand2_x : lv->stand_x, z = k ? lv->stand2_z : lv->stand_z;
+        int has = k ? lv->has_stand2 : lv->has_stand;
+        int x = k ? lv->stand2_x : lv->stand_x, z = k ? lv->stand2_z : lv->stand_z;
         if (!has) continue;
         int taken = g_objat[z][x] != 0;
         for (int i = 0; i < MAXPLAYER; i++) taken |= g_pl[i].on && game_body_on_cell(&g_pl[i], x, z);
         if (taken) continue;
-        set_hint(p, -1, x, z, lv->coop ? "한 사람이 노란 칸에 서 있어야 해요" : "노란 칸에 서 있거나 물체를 올려 두세요");
+        const char *what = lv->coop ? "한 사람이 노란 칸에 서 있어야 해요" : "노란 칸에 서 있거나 물체를 올려 두세요";
+        set_hint(p, -1, x, z, "%s", what);
         return 1;
     }
     return 0;
@@ -174,7 +177,9 @@ void solve_hint(int p)
     }
     if (me->carry >= 0) {                                 /* where to put what you carry */
         int c = me->carry;
-        set_hint(p, -1, s.x[c], s.z[c], "들고 있는 %s%s 노란 칸에 내려놓으세요", KIND_NAME[g_obj[c].kind], kind_josa(g_obj[c].kind, "을", "를"));
+        int kind = g_obj[c].kind;
+        set_hint(p, -1, s.x[c], s.z[c], "들고 있는 %s%s 노란 칸에 내려놓으세요",
+                 KIND_NAME[kind], kind_josa(kind, "을", "를"));
         return;
     }
     if (hint_move(p, &s) || hint_turn(p, &s) || hint_stand(p)) return;

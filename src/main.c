@@ -166,7 +166,8 @@ static int run_interactive(const Options *o)
         return 1;
     }
     term_get_size();
-    if (bridge_start() != 0) fprintf(stderr, "prism: 마우스 도우미 포트 %d를 쓸 수 없어요 (키보드 시선만 사용)\n", BRIDGE_PORT);
+    if (bridge_start() != 0)                              /* optional: the game works without the mouse helper */
+        fprintf(stderr, "prism: 마우스 도우미 포트 %d를 쓸 수 없어요 (키보드 시선만 사용)\n", BRIDGE_PORT);
     input_set_time(now_ms());
     session_begin(o);
 

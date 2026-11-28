@@ -4,7 +4,8 @@
  * Seg:  a light beam segment, made by the light simulation (optics) and drawn by the renderer.
  *       Every segment is at height BEAM_Y and runs (x0, z0) -> (x1, z1) with colour (r, g, b).
  *       The renderer needs only this struct, not the optics internals.
- * Body: a player body (a cylinder of radius PLAYER_R). Blocks light; drawn by the renderer. who = player number (colour).
+ * Body: a player body (a cylinder of radius PLAYER_R). Blocks light; drawn by the renderer.
+ *       who = player number (colour).
  *       y is the jump height above the floor; only the renderer uses it
  *       (a jumping body still blocks the beam height, so optics ignore it).
  */

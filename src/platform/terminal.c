@@ -36,9 +36,9 @@ static void write_all(const char *buf, size_t len)
 
 static inline void put_u8(unsigned v)
 {
-    if (v >= 100) { *g_op++ = (char)('0' + v / 100); v %= 100; *g_op++ = (char)('0' + v / 10); *g_op++ = (char)('0' + v % 10); }
-    else if (v >= 10) { *g_op++ = (char)('0' + v / 10); *g_op++ = (char)('0' + v % 10); }
-    else *g_op++ = (char)('0' + v);
+    if (v >= 100) *g_op++ = (char)('0' + v / 100);
+    if (v >= 10) *g_op++ = (char)('0' + v / 10 % 10);
+    *g_op++ = (char)('0' + v % 10);
 }
 
 static inline void sgr_rgb(int bg, uint32_t c)
@@ -99,7 +99,10 @@ static int u8dec(const char *s, uint32_t *cp)
     const unsigned char *u = (const unsigned char *)s;
     if (u[0] < 0x80) { *cp = u[0]; return 1; }
     if ((u[0] >> 5) == 6 && u[1]) { *cp = (uint32_t)(u[0] & 31) << 6 | (u[1] & 63); return 2; }
-    if ((u[0] >> 4) == 14 && u[1] && u[2]) { *cp = (uint32_t)(u[0] & 15) << 12 | (uint32_t)(u[1] & 63) << 6 | (u[2] & 63); return 3; }
+    if ((u[0] >> 4) == 14 && u[1] && u[2]) {
+        *cp = (uint32_t)(u[0] & 15) << 12 | (uint32_t)(u[1] & 63) << 6 | (u[2] & 63);
+        return 3;
+    }
     *cp = '?';
     return 1;
 }

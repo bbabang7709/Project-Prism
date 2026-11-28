@@ -16,9 +16,12 @@
 /* tools: the same characters as level maps; only '@' and '2' are not map characters (start, player 2 start) */
 static const struct { char c; const char *name; } TOOLS[] = {
     { '#', "벽" }, { '|', "기둥" }, { 'g', "유리 블록" }, { 'D', "문" }, { '_', "발판" }, { '=', "창살" },
-    { 'E', "광원" }, { 'P', "프리즘" }, { 'M', "거울" }, { 'S', "반투명 거울" }, { 'b', "파랑 필터" }, { 'r', "빨강 필터" },
-    { 'R', "빨강 수정" }, { 'G', "초록 수정" }, { 'B', "파랑 수정" }, { 'Y', "노랑 수정" }, { 'C', "청록 수정" }, { 'V', "자홍 수정" }, { 'W', "흰 수정" },
-    { 'O', "감지기" }, { 'T', "순간이동 고리" }, { 'K', "상자" }, { 'h', "전달 창구" }, { 'w', "낮은 벽" }, { 'U', "빛 승강기" },
+    { 'E', "광원" }, { 'P', "프리즘" }, { 'M', "거울" }, { 'S', "반투명 거울" },
+    { 'b', "파랑 필터" }, { 'r', "빨강 필터" },
+    { 'R', "빨강 수정" }, { 'G', "초록 수정" }, { 'B', "파랑 수정" }, { 'Y', "노랑 수정" },
+    { 'C', "청록 수정" }, { 'V', "자홍 수정" }, { 'W', "흰 수정" },
+    { 'O', "감지기" }, { 'T', "순간이동 고리" }, { 'K', "상자" }, { 'h', "전달 창구" },
+    { 'w', "낮은 벽" }, { 'U', "빛 승강기" },
     { '@', "시작 위치" }, { '2', "2번 시작 위치 (나뉜 2인용 방)" },
 };
 #define NTOOL ((int)(sizeof TOOLS / sizeof TOOLS[0]))
@@ -196,7 +199,8 @@ static void cycle_link(void)
     if (!strchr("_=O", c) || !c) { msg("연결 번호는 발판, 창살, 감지기에만 붙일 수 있어요"); return; }
     s_lv.chan[s_cz][s_cx] = (signed char)((s_lv.chan[s_cz][s_cx] + 1) % 4);
     static const char *COL[4] = { "기본", "주황", "분홍", "하늘" };
-    msg("%s 연결 번호 %d (%s). 창살은 같은 번호의 발판·감지기가 모두 켜져야 열려요", cell_name(c), s_lv.chan[s_cz][s_cx], COL[(int)s_lv.chan[s_cz][s_cx]]);
+    int link = s_lv.chan[s_cz][s_cx];
+    msg("%s 연결 번호 %d (%s). 창살은 같은 번호의 발판·감지기가 모두 켜져야 열려요", cell_name(c), link, COL[link]);
     changed();
 }
 
@@ -208,7 +212,10 @@ static void verify(void)
     int k = 0;
     for (int z = 0; z < ROOM_D; z++)
         for (int x = 0; x < ROOM_W; x++) k += s_lv.map[z][x] == 'M' || s_lv.map[z][x] == 'S';
-    if (k > SOLVE_MAX_MIRRORS) { msg("거울이 %d개라 모든 각도를 시험할 수 없어요 (%d개까지)", k, SOLVE_MAX_MIRRORS); return; }
+    if (k > SOLVE_MAX_MIRRORS) {
+        msg("거울이 %d개라 모든 각도를 시험할 수 없어요 (%d개까지)", k, SOLVE_MAX_MIRRORS);
+        return;
+    }
     apply();
     game_solve_setup();                                   /* rooms solved only with someone standing or objects moved */
     game_simulate();
@@ -216,7 +223,10 @@ static void verify(void)
      * so the editor never freezes for long (the game itself is single-threaded here) */
     double est = (double)(g_sim_us > 0 ? g_sim_us : 1) / 1e6;
     for (int i = 0; i < k; i++) est *= 8;
-    if (est > 5) { msg("거울이 %d개라 풀이 확인에 약 %.0f초 걸려요. 거울을 줄이거나 방 파일의 rot로 정답에 가깝게 두세요", k, est); return; }
+    if (est > 5) {
+        msg("거울이 %d개라 풀이 확인에 약 %.0f초 걸려요. 거울을 줄이거나 방 파일의 rot로 정답에 가깝게 두세요", k, est);
+        return;
+    }
     if (g_solved) {
         msg("처음부터 풀려 있어요. 거울 각도를 바꿔 풀리지 않은 상태로 시작하게 하세요");
     } else if (game_solve()) {
@@ -253,9 +263,17 @@ static void name_backspace(void)
 int editor_key(int vk)
 {
     if (s_naming) {
-        if (vk == VK_ENTER) { s_naming = 0; s_dirty = 1; msg("이름: %s", s_lv.name); }
-        else if (vk == VK_BACK) name_backspace();
-        else if (vk == VK_ESC) { s_naming = 0; snprintf(s_lv.name, sizeof s_lv.name, "%s", s_old_name); msg("이름 바꾸기를 취소했어요"); }
+        if (vk == VK_ENTER) {
+            s_naming = 0;
+            s_dirty = 1;
+            msg("이름: %s", s_lv.name);
+        } else if (vk == VK_BACK) {
+            name_backspace();
+        } else if (vk == VK_ESC) {                        /* put the old name back */
+            s_naming = 0;
+            snprintf(s_lv.name, sizeof s_lv.name, "%s", s_old_name);
+            msg("이름 바꾸기를 취소했어요");
+        }
         return EDIT_NONE;
     }
     if (vk != VK_ESC) s_quit_armed = 0;
@@ -300,10 +318,18 @@ void editor_text(int ch)
 {
     if (s_naming) {                                       /* append a Unicode character as UTF-8 */
         char u[5] = { 0 };
-        if (ch < 0x80) u[0] = (char)ch;
-        else if (ch < 0x800) { u[0] = (char)(0xC0 | ch >> 6); u[1] = (char)(0x80 | (ch & 0x3F)); }
-        else if (ch < 0x10000) { u[0] = (char)(0xE0 | ch >> 12); u[1] = (char)(0x80 | (ch >> 6 & 0x3F)); u[2] = (char)(0x80 | (ch & 0x3F)); }
-        else return;
+        if (ch < 0x80) {
+            u[0] = (char)ch;
+        } else if (ch < 0x800) {
+            u[0] = (char)(0xC0 | ch >> 6);
+            u[1] = (char)(0x80 | (ch & 0x3F));
+        } else if (ch < 0x10000) {
+            u[0] = (char)(0xE0 | ch >> 12);
+            u[1] = (char)(0x80 | (ch >> 6 & 0x3F));
+            u[2] = (char)(0x80 | (ch & 0x3F));
+        } else {
+            return;
+        }
         if (strlen(s_lv.name) + strlen(u) < 48) strcat(s_lv.name, u);
         return;
     }
@@ -350,11 +376,13 @@ void editor_draw(int frame)
     ui_text(x, 1, UI_FAINT, UI_CLEAR, " ▶ %s", TOOLS[n].name);
     char c = s_lv.map[s_cz][s_cx], info[96];
     char link[24] = "";
-    if (strchr("_=O", c) && c && s_lv.chan[s_cz][s_cx]) snprintf(link, sizeof link, " · 연결 %d", s_lv.chan[s_cz][s_cx]);
+    int chan = s_lv.chan[s_cz][s_cx];
+    if (c && strchr("_=O", c) && chan) snprintf(link, sizeof link, " · 연결 %d", chan);
     snprintf(info, sizeof info, "커서 (%d, %d): %s%s%s%s", s_cx, s_cz, cell_name(c), link,
              s_cx == s_lv.sx && s_cz == s_lv.sz ? " · 시작 위치" : "",
              s_lv.has_start2 && s_cx == s_lv.sx2 && s_cz == s_lv.sz2 ? " · 2번 시작 위치" : "");
-    if (c == 'M' || c == 'S' || c == 'E') snprintf(info + strlen(info), sizeof info - strlen(info), " · 각도 %d", s_lv.rot[s_cz][s_cx]);
+    size_t used = strlen(info);
+    if (c == 'M' || c == 'S' || c == 'E') snprintf(info + used, sizeof info - used, " · 각도 %d", s_lv.rot[s_cz][s_cx]);
     ui_text(g_cols - 2 - term_str_w(info), 1, UI_TEXT, UI_CLEAR, "%s", info);
 
     if (s_naming) {                                       /* name input box */
@@ -370,8 +398,10 @@ void editor_draw(int frame)
         ui_shade(mx, g_rows - 3, mw, 1, 225);
         ui_text(mx + 2, g_rows - 3, UI_GOLD, UI_CLEAR, "%s", s_msg);
     }
-    static const char *K[] = { "방향키", "커서", "Tab [ ]", "도구", "Enter F", "놓기", "X", "지우기", "Q E", "돌리기", "ESC", "나가기",
-                               "S", "저장", "T", "시험", "V", "풀이 확인", "L", "연결", "N", "이름", ", .", "카메라" };
+    static const char *K[] = {
+        "방향키", "커서", "Tab [ ]", "도구", "Enter F", "놓기", "X", "지우기", "Q E", "돌리기", "ESC", "나가기",
+        "S", "저장", "T", "시험", "V", "풀이 확인", "L", "연결", "N", "이름", ", .", "카메라",
+    };
     ui_shade(0, g_rows - 1, g_cols, 1, 225);
     ui_keys(2, g_rows - 1, UI_CLEAR, K, 12);
     term_present();

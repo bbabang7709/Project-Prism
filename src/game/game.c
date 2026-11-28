@@ -73,8 +73,9 @@ static unsigned sensor_mask(int *count)
     return m;
 }
 
-/* plates, sensors and gates: a plate is pressed by a person standing on it or an object on it; a sensor is lit by light.
- * A gate is open while every plate with its link number (0-3) is pressed and every such sensor is lit.
+/* plates, sensors and gates: a plate is pressed by a person standing on it or an object on it;
+ * a sensor is lit by light. A gate is open while every plate with its link number (0-3) is pressed
+ * and every such sensor is lit.
  * A gate cell with a person on it never closes (no one gets stuck). */
 static void update_plates(void)
 {
@@ -133,7 +134,9 @@ void game_simulate(void)
  * The second player stands on empty floor around the start cell */
 static void place_player(int p)
 {
-    static const int NB[9][2] = { { 0, 0 }, { 0, 1 }, { 0, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 1, 1 }, { -1, -1 }, { 1, -1 } };
+    static const int NB[9][2] = {                         /* the cell itself, then the sides, then the corners */
+        { 0, 0 }, { 0, 1 }, { 0, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 1, 1 }, { -1, -1 }, { 1, -1 },
+    };
     const Level *lv = &g_levels[g_cur_level];
     int own = p == 1 && lv->has_start2;                   /* split room: player 2 stands on their own start cell */
     int bx = own ? lv->sx2 : lv->sx, bz = own ? lv->sz2 : lv->sz, x = bx, z = bz;
@@ -164,7 +167,8 @@ void game_init(int level)
 
 /* ---------- messages ---------- */
 
-/* Korean particle after an object name: a ("을", "은", "이") if the last syllable has a final consonant, else b ("를", "는", "가") */
+/* Korean particle after an object name: a ("을", "은", "이") if the last syllable has a final consonant,
+ * else b ("를", "는", "가") */
 const char *kind_josa(int kind, const char *a, const char *b)
 {
     const unsigned char *s = (const unsigned char *)KIND_NAME[kind];
@@ -212,7 +216,12 @@ static void push_undo(void)
         s_nundo--;
     }
     Snap *u = &s_undo[s_nundo++];
-    for (int i = 0; i < g_nobj; i++) { u->x[i] = g_obj[i].x; u->z[i] = g_obj[i].z; u->rot[i] = g_obj[i].rot; u->held[i] = g_obj[i].held; }
+    for (int i = 0; i < g_nobj; i++) {
+        u->x[i] = g_obj[i].x;
+        u->z[i] = g_obj[i].z;
+        u->rot[i] = g_obj[i].rot;
+        u->held[i] = g_obj[i].held;
+    }
     for (int i = 0; i < MAXPLAYER; i++) u->carry[i] = g_pl[i].carry;
 }
 
@@ -220,15 +229,23 @@ static void push_undo(void)
  * or the person who carried it then has left (no one stuck in an object, no object lost) */
 static void undo(int p)
 {
-    if (!s_nundo) { game_message(p, "되돌릴 조작이 없어요"); return; }
+    if (!s_nundo) {
+        game_message(p, "되돌릴 조작이 없어요");
+        return;
+    }
     const Snap *u = &s_undo[s_nundo - 1];
     for (int i = 0; i < MAXPLAYER; i++)
-        if (u->carry[i] >= 0 && !g_pl[i].on) { game_message(p, "그 물체를 들고 있던 사람이 나가서 되돌릴 수 없어요"); return; }
+        if (u->carry[i] >= 0 && !g_pl[i].on) {
+            game_message(p, "그 물체를 들고 있던 사람이 나가서 되돌릴 수 없어요");
+            return;
+        }
     for (int i = 0; i < g_nobj; i++) {
         if (u->held[i] || (u->x[i] == g_obj[i].x && u->z[i] == g_obj[i].z && !g_obj[i].held)) continue;
         for (int k = 0; k < MAXPLAYER; k++)
             if (g_pl[k].on && game_body_on_cell(&g_pl[k], u->x[i], u->z[i])) {
-                game_message(p, "%s%s 돌아갈 자리에 누가 서 있어요. 비켜 서면 되돌릴 수 있어요", KIND_NAME[g_obj[i].kind], kind_josa(g_obj[i].kind, "이", "가"));
+                int kind = g_obj[i].kind;
+                game_message(p, "%s%s 돌아갈 자리에 누가 서 있어요. 비켜 서면 되돌릴 수 있어요",
+                             KIND_NAME[kind], kind_josa(kind, "이", "가"));
                 return;
             }
     }
@@ -259,7 +276,8 @@ static int circle_hits(int self, float x, float z)
 {
     for (int cz = (int)floorf(z - PLAYER_R); cz <= (int)floorf(z + PLAYER_R); cz++)
         for (int cx = (int)floorf(x - PLAYER_R); cx <= (int)floorf(x + PLAYER_R); cx++) {
-            int solid = cx < 0 || cz < 0 || cx >= ROOM_W || cz >= ROOM_D || g_blk[1][cz][cx] != B_AIR || g_objat[cz][cx] ||
+            int outside = cx < 0 || cz < 0 || cx >= ROOM_W || cz >= ROOM_D;
+            int solid = outside || g_blk[1][cz][cx] != B_AIR || g_objat[cz][cx] ||
                         g_blk[0][cz][cx] == B_HATCH;      /* people cannot pass a hatch */
             if (!solid) continue;
             float qx = clampf(x, (float)cx, (float)cx + 1), qz = clampf(z, (float)cz, (float)cz + 1);
@@ -302,7 +320,11 @@ void game_find_target(int p)
             if (y == 1 && g_objat[z][x]) { pl->tobj = g_objat[z][x] - 1; return; }
             int b = g_blk[y][z][x];
             if (b != B_AIR) {
-                if ((b == B_FLOOR || b == B_PLATE || b == B_PLATE_ON || b == B_HATCH) && y == 0 && axis == 1 && cell_free(x, z)) { pl->tx = x; pl->tz = z; }
+                int floorlike = b == B_FLOOR || b == B_PLATE || b == B_PLATE_ON || b == B_HATCH;
+                if (floorlike && y == 0 && axis == 1 && cell_free(x, z)) {   /* the top of a free floor cell */
+                    pl->tx = x;
+                    pl->tz = z;
+                }
                 break;
             }
         }
@@ -332,14 +354,21 @@ static void take_or_place(int p)
         for (int i = 0; i < MAXPLAYER; i++) if (g_pl[i].on) game_find_target(i);
         return;
     }
-    if (pl->tobj < 0) { game_message(p, "물체를 겨누고 F를 누르면 들 수 있어요"); return; }
+    if (pl->tobj < 0) {
+        game_message(p, "물체를 겨누고 F를 누르면 들 수 있어요");
+        return;
+    }
     Obj *o = &g_obj[pl->tobj];
-    if (!o->movable) { game_message(p, "%s%s 고정되어 있어요", KIND_NAME[o->kind], kind_josa(o->kind, "은", "는")); return; }
+    if (!o->movable) {
+        game_message(p, "%s%s 고정되어 있어요", KIND_NAME[o->kind], kind_josa(o->kind, "은", "는"));
+        return;
+    }
     push_undo();
     g_objat[o->z][o->x] = 0;
     o->held = 1;
     pl->carry = pl->tobj;
-    game_message(p, "%s%s 들었어요. 빈 바닥을 겨누고 F로 내려놓으세요", KIND_NAME[o->kind], kind_josa(o->kind, "을", "를"));
+    game_message(p, "%s%s 들었어요. 빈 바닥을 겨누고 F로 내려놓으세요",
+                 KIND_NAME[o->kind], kind_josa(o->kind, "을", "를"));
     after_change();
     for (int i = 0; i < MAXPLAYER; i++) if (g_pl[i].on) game_find_target(i);
 }
@@ -348,8 +377,14 @@ static void rotate(int p, int d)
 {
     Player *pl = &g_pl[p];
     Obj *o = pl->tobj >= 0 ? &g_obj[pl->tobj] : pl->carry >= 0 ? &g_obj[pl->carry] : NULL;
-    if (!o) { game_message(p, "돌릴 거울을 겨누세요"); return; }
-    if (o->kind != O_MIRROR && o->kind != O_SPLIT) { game_message(p, "%s%s 돌릴 수 없어요", KIND_NAME[o->kind], kind_josa(o->kind, "은", "는")); return; }
+    if (!o) {
+        game_message(p, "돌릴 거울을 겨누세요");
+        return;
+    }
+    if (o->kind != O_MIRROR && o->kind != O_SPLIT) {
+        game_message(p, "%s%s 돌릴 수 없어요", KIND_NAME[o->kind], kind_josa(o->kind, "은", "는"));
+        return;
+    }
     push_undo();
     o->rot = (o->rot + d + 8) % 8;
     pl->nrot++;
@@ -377,9 +412,9 @@ static void through_door(void)
     if (g_cur_level + 1 < g_nlevels) {
         g_cur_level++;
         restart_room();
-        char head[160];
-        if (rec == 1) snprintf(head, sizeof head, "방 %d/%d: %s   (지난 방 새 기록: %d번 조작)", g_cur_level + 1, g_nlevels, g_levels[g_cur_level].name, moves);
-        else snprintf(head, sizeof head, "방 %d/%d: %s", g_cur_level + 1, g_nlevels, g_levels[g_cur_level].name);
+        char head[160], record[64] = "";
+        if (rec == 1) snprintf(record, sizeof record, "   (지난 방 새 기록: %d번 조작)", moves);
+        snprintf(head, sizeof head, "방 %d/%d: %s%s", g_cur_level + 1, g_nlevels, g_levels[g_cur_level].name, record);
         /* the tutorial ends (or starts) with the room; a card about new devices carries the room line as its title */
         tutorial_room_start(head);
         if (!g_room_intro) game_message(-1, "%s", head);
@@ -445,7 +480,10 @@ void game_view_key(int vk)
 {
     Player *me = &g_pl[g_me];
     switch (vk) {
-    case VK_TAB: me->fp = !me->fp; game_message(g_me, me->fp ? "1인칭 시점" : "내려다보기 시점 (←→ 카메라 회전)"); break;
+    case VK_TAB:
+        me->fp = !me->fp;
+        game_message(g_me, me->fp ? "1인칭 시점" : "내려다보기 시점 (←→ 카메라 회전)");
+        break;
     case VK_PLUS: cam_dist = fmaxf(10, cam_dist - 1.5f); break;
     case VK_MINUS: cam_dist = fminf(30, cam_dist + 1.5f); break;
     case VK_LEFT: if (!me->fp) cam_yaw_target -= PI / 4; break;
@@ -468,16 +506,23 @@ void game_mouse_look(float dx, float dy)
 
 unsigned game_local_keys(void)
 {
-    unsigned k = (input_held('W') ? K_W : 0) | (input_held('A') ? K_A : 0) | (input_held('S') ? K_S : 0) | (input_held('D') ? K_D : 0) |
-           (input_held(VK_LEFT) ? K_LEFT : 0) | (input_held(VK_RIGHT) ? K_RIGHT : 0) |
-           (input_held(VK_UP) ? K_UP : 0) | (input_held(VK_DOWN) ? K_DOWN : 0) | (input_held(VK_SHIFT) ? K_RUN : 0);
-    /* the real key state the helper reads (counts only while the game window is in front) */
-    if (bridge_connected()) {
-        uint32_t b = bridge_keys();
-        k |= (b & KB_W ? K_W : 0) | (b & KB_A ? K_A : 0) | (b & KB_S ? K_S : 0) | (b & KB_D ? K_D : 0) |
-             (b & KB_LEFT ? K_LEFT : 0) | (b & KB_RIGHT ? K_RIGHT : 0) | (b & KB_UP ? K_UP : 0) | (b & KB_DOWN ? K_DOWN : 0) |
-             (b & KB_SHIFT ? K_RUN : 0);
-    }
+    /* terminal key -> K_* bit, and the same key in the mouse helper's key state */
+    static const struct { int vk; unsigned helper, bit; } KEYS[] = {
+        { 'W', KB_W, K_W },
+        { 'A', KB_A, K_A },
+        { 'S', KB_S, K_S },
+        { 'D', KB_D, K_D },
+        { VK_LEFT, KB_LEFT, K_LEFT },
+        { VK_RIGHT, KB_RIGHT, K_RIGHT },
+        { VK_UP, KB_UP, K_UP },
+        { VK_DOWN, KB_DOWN, K_DOWN },
+        { VK_SHIFT, KB_SHIFT, K_RUN },
+    };
+    /* the helper reads the real key state (it counts only while the game window is in front) */
+    uint32_t helper = bridge_connected() ? bridge_keys() : 0;
+    unsigned k = 0;
+    for (size_t i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++)
+        if (input_held(KEYS[i].vk) || (helper & KEYS[i].helper)) k |= KEYS[i].bit;
     return k;
 }
 
@@ -565,19 +610,34 @@ void game_view(View *v)
                  g_seg, g_nseg, bodies, n, 1, me->y };
 }
 
+/* English names of the movable kinds for the --check output (kept stable: make test compares it) */
+static const char *movable_name(int kind)
+{
+    switch (kind) {
+    case O_MIRROR: return "mirror";
+    case O_SPLIT: return "splitter";
+    case O_PRISM: return "prism";
+    case O_BOX: return "box";
+    case O_LIFT: return "lift";
+    default: return "filter";
+    }
+}
+
 void game_print_state(const char *title)
 {
+
     int total, lit = optics_count_lit(&total);
     printf("%s: %d segments, crystals %d/%d, door %s\n", title, g_nseg, lit, total, g_solved ? "open" : "closed");
     for (int i = 0; i < g_nobj; i++) {
         const Obj *o = &g_obj[i];
         if (o->kind == O_CRYSTAL)
-            printf("  crystal (%d,%d) wants %.0f%.0f%.0f got %.2f %.2f %.2f -> %s\n", o->x, o->z, o->col[0], o->col[1], o->col[2],
-                   o->got[0], o->got[1], o->got[2], o->lit ? "LIT" : "dark");
+            printf("  crystal (%d,%d) wants %.0f%.0f%.0f got %.2f %.2f %.2f -> %s\n", o->x, o->z,
+                   o->col[0], o->col[1], o->col[2], o->got[0], o->got[1], o->got[2], o->lit ? "LIT" : "dark");
         else if (o->kind == O_SENSOR)
-            printf("  sensor (%d,%d) got %.2f -> %s\n", o->x, o->z, o->got[0] + o->got[1] + o->got[2], o->lit ? "ON" : "off");
+            printf("  sensor (%d,%d) got %.2f -> %s\n", o->x, o->z,
+                   o->got[0] + o->got[1] + o->got[2], o->lit ? "ON" : "off");
+
         else if (o->movable)
-            printf("  %s (%d,%d) rot %d\n", o->kind == O_MIRROR ? "mirror" : o->kind == O_SPLIT ? "splitter" : o->kind == O_PRISM ? "prism" :
-                   o->kind == O_BOX ? "box" : o->kind == O_LIFT ? "lift" : "filter", o->x, o->z, o->rot);
+            printf("  %s (%d,%d) rot %d\n", movable_name(o->kind), o->x, o->z, o->rot);
     }
 }
