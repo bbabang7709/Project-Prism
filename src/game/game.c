@@ -139,7 +139,8 @@ static void place_player(int p)
     };
     const Level *lv = &g_levels[g_cur_level];
     int own = p == 1 && lv->has_start2;                   /* split room: player 2 stands on their own start cell */
-    int bx = own ? lv->sx2 : lv->sx, bz = own ? lv->sz2 : lv->sz, x = bx, z = bz;
+    int bx = own ? lv->sx2 : lv->sx, bz = own ? lv->sz2 : lv->sz;   /* the start cell */
+    int x = bx, z = bz;                                               /* where this player ends up */
     char face = own ? lv->face2 : lv->face;
     for (int k = p && !own ? 1 : 0; k < 9; k++) {
         int cx = bx + NB[k][0], cz = bz + NB[k][1];
@@ -298,7 +299,8 @@ void game_find_target(int p)
     pl->tobj = -1;
     pl->tx = pl->tz = -1;
     if (pl->fp) {
-        float cp = cosf(pl->pitch), dx = sinf(pl->yaw) * cp, dy = sinf(pl->pitch), dz = cosf(pl->yaw) * cp;
+        float cp = cosf(pl->pitch);                       /* view direction from yaw and pitch */
+        float dx = sinf(pl->yaw) * cp, dy = sinf(pl->pitch), dz = cosf(pl->yaw) * cp;
         float ox = pl->x, oy = EYE_Y + pl->y, oz = pl->z;
         int x = (int)floorf(ox), y = (int)floorf(oy), z = (int)floorf(oz);
         int sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;

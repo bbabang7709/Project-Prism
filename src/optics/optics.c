@@ -268,7 +268,9 @@ static void beam(float x, float z, float dx, float dz, float r, float g, float b
 /* mirror: reflect (r = d - 2(d.n)n). Half mirror: half reflects as a new beam, half goes on */
 static void meet_mirror(Beam *b, const Obj *o, float qx, float qz)
 {
-    float a = (float)o->rot * PI / 8, nnx = -sinf(a), nnz = cosf(a), dn = b->dx * nnx + b->dz * nnz;
+    float a = (float)o->rot * PI / 8;
+    float nnx = -sinf(a), nnz = cosf(a);                  /* the panel's normal */
+    float dn = b->dx * nnx + b->dz * nnz;
     float rdx = b->dx - 2 * dn * nnx, rdz = b->dz - 2 * dn * nnz;
     segment_to(b, qx, qz);
     if (o->kind == O_SPLIT) {

@@ -173,7 +173,8 @@ static float obj_sdf(const Obj *o, float x, float y, float z, int *mat)
     }
     /* light lift: a glass tube spanning both beam heights, a ring at each */
     case O_LIFT: {
-        float r = sqrtf(x * x + z * z), q = r - 0.19f, y1 = y - (BEAM_Y - 1), y2 = y - (BEAM_Y - 1 + LAYER_DY);
+        float r = sqrtf(x * x + z * z), q = r - 0.19f;   /* distance from the axis, and from a ring's centre line */
+        float y1 = y - (BEAM_Y - 1), y2 = y - (BEAM_Y - 1 + LAYER_DY);   /* height above each beam's ring */
         e = fmaxf(r - 0.14f, fabsf(y - 1.05f) - 0.64f);
         if (e < d) { d = e; *mat = M_LIFT; }
         e = fminf(sqrtf(q * q + y1 * y1), sqrtf(q * q + y2 * y2)) - 0.045f;
@@ -666,7 +667,8 @@ static uint16_t shade_block(const Frame *F, const Ray *r, const Walk *w, int b, 
 /* glass block: faintly see-through, with bright edges */
 static void shade_glass(const Frame *F, const Ray *r, float t, Acc *acc)
 {
-    float hx = r->ox + r->dx * t, hy = r->oy + r->dy * t, hz = r->oz + r->dz * t, fw = t * F->pix;
+    float hx = r->ox + r->dx * t, hy = r->oy + r->dy * t, hz = r->oz + r->dz * t;
+    float fw = t * F->pix;                                /* one pixel's width at this distance */
     float fx = hx - floorf(hx), fy = hy - floorf(hy), fz = hz - floorf(hz);
     float c0 = band(fminf(fx, 1 - fx), -0.05f, 0.05f, fw);
     float c1 = band(fminf(fy, 1 - fy), -0.05f, 0.05f, fw);
@@ -849,7 +851,8 @@ static int shade_object(const Frame *F, const Ray *r, const Obj *o, const Walk *
     float cg = m.albedo.g * lg * 255 + m.glow.g;
     float cb = m.albedo.b * lb * 255 + m.glow.b;
     if (m.spec > 0) {                                     /* specular highlight from the light above */
-        float hx = 0.35f - r->dx, hy = 0.85f - r->dy, hz = 0.4f - r->dz, hl = sqrtf(hx * hx + hy * hy + hz * hz);
+        float hx = 0.35f - r->dx, hy = 0.85f - r->dy, hz = 0.4f - r->dz;   /* half vector between light and eye */
+        float hl = sqrtf(hx * hx + hy * hy + hz * hz);
         float s = powf(fmaxf(0, (nx * hx + ny * hy + nz * hz) / hl), 24) * 200 * m.spec;
         cr += s;
         cg += s;
@@ -1050,9 +1053,13 @@ void raycast_icon(int obj, int x0, int y0, int w, int h, float paspect, float ya
     if (obj < 0 || obj >= g_nobj || w < 4 || h < 4) return;
     const Obj *o = &g_obj[obj];
     float tall = o->kind == O_LIFT ? 1.75f : 1.0f;              /* lifts reach the high beam */
-    float pitch = -0.42f, cyw = cosf(yaw), syw = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
-    float fx = syw * cp, fy = sp, fz = cyw * cp, rx = cyw, rz = -syw, ux = -syw * sp, uy = cp, uz = -cyw * sp;
-    float dist = 2.1f * tall, ox = -fx * dist, oy = 0.5f * tall - fy * dist, oz = -fz * dist;
+    float pitch = -0.42f;                                 /* looking a little down on it */
+    float cyw = cosf(yaw), syw = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
+    float fx = syw * cp, fy = sp, fz = cyw * cp;          /* camera forward */
+    float rx = cyw, rz = -syw;                            /* right (level) */
+    float ux = -syw * sp, uy = cp, uz = -cyw * sp;        /* up */
+    float dist = 2.1f * tall;                             /* back far enough to see it whole */
+    float ox = -fx * dist, oy = 0.5f * tall - fy * dist, oz = -fz * dist;
     float tanh = 0.42f, aspect = (float)h / (float)w * (paspect > 0 ? paspect : 1);
     float lx = 0.38f, ly = 0.80f, lz = 0.46f;
     for (int j = 0; j < h; j++)
@@ -1083,7 +1090,8 @@ void raycast_icon(int obj, int x0, int y0, int w, int h, float paspect, float ya
                 float ar, ag, ab, em;
                 icon_material(o, mat, ny, &ar, &ag, &ab, &em);
                 float diff = fmaxf(0, nx * lx + ny * ly + nz * lz), lit = 0.35f + 0.75f * diff;
-                float hx = lx - dx, hy = ly - dy, hz = lz - dz, hl = sqrtf(hx * hx + hy * hy + hz * hz);
+                float hx = lx - dx, hy = ly - dy, hz = lz - dz;   /* half vector between light and eye */
+                float hl = sqrtf(hx * hx + hy * hy + hz * hz);
                 float spec = powf(fmaxf(0, (nx * hx + ny * hy + nz * hz) / hl), 20) * 120;
                 /* soft edge light so it stands out */
                 float rim = powf(1 - fabsf(nx * dx + ny * dy + nz * dz), 3) * 40;
