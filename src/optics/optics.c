@@ -30,11 +30,11 @@ static int s_layer;                    /* height of the beam being traced: 0 low
 
 static int beam_blocked(int x, int z)
 {
-    if (x < 0 || z < 0 || x >= RW || z >= RD) return 1;
+    if (x < 0 || z < 0 || x >= ROOM_W || z >= ROOM_D) return 1;
     int b = g_blk[1 + s_layer][z][x];                    /* the voxel row the beam runs through */
     return b == B_WALL || b == B_DOOR || b == B_GATE;
 }
-static int is_glass(int x, int z) { return x >= 0 && z >= 0 && x < RW && z < RD && g_blk[1 + s_layer][z][x] == B_GLASS; }
+static int is_glass(int x, int z) { return x >= 0 && z >= 0 && x < ROOM_W && z < ROOM_D && g_blk[1 + s_layer][z][x] == B_GLASS; }
 
 static void add_seg(float x0, float z0, float x1, float z1, float r, float g, float b)
 {
@@ -110,13 +110,13 @@ static Crossing next_crossing(const Beam *b)
     return c;
 }
 
-/* distance along a ray from (x, z) in direction (dx, dz) to where it enters a body's circle (radius PR), or -1 */
+/* distance along a ray from (x, z) in direction (dx, dz) to where it enters a body's circle (radius PLAYER_R), or -1 */
 static float ray_hits_circle(float x, float z, float dx, float dz, const Body *body)
 {
     float to_x = x - body->x;
     float to_z = z - body->z;
     float b = to_x * dx + to_z * dz;
-    float c = to_x * to_x + to_z * to_z - PR * PR;
+    float c = to_x * to_x + to_z * to_z - PLAYER_R * PLAYER_R;
     float disc = b * b - c;
     if (c <= 0 || disc <= 0) return -1;                   /* starts inside the body, or misses it */
     float t = -b - sqrtf(disc);

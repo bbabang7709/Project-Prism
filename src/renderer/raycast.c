@@ -21,9 +21,9 @@ static Body s_body[MAXBODY];
 static int s_nbody;
 static float s_body_oy[MAXBODY];        /* ray origin height used for each body (camera y minus jump height) */
 /* High beams are drawn by moving the ray origin down by LAYER_DY (once per frame), so the per-pixel
- * ray-to-beam math only ever deals with beams at height BY */
+ * ray-to-beam math only ever deals with beams at height BEAM_Y */
 static float s_seg_oy[MAXSEG];
-static float s_segy[MAXSEG];            /* height of each beam: BY or BY + LAYER_DY */
+static float s_segy[MAXSEG];            /* height of each beam: BEAM_Y or BEAM_Y + LAYER_DY */
 static float s_glow[MAXOBJ][6];         /* portals and lit sensors tint their surroundings: x, z, strength, r, g, b */
 static int s_nglow;
 
@@ -33,7 +33,7 @@ void raycast_prepare(const Seg *seg, int nseg, const Body *body, int nbody, floa
     memcpy(s_seg, seg, sizeof *seg * (size_t)s_nseg);
     for (int i = 0; i < s_nseg; i++) {
         s_seg_oy[i] = s_seg[i].layer ? cam_y - LAYER_DY : cam_y;
-        s_segy[i] = s_seg[i].layer ? BY + LAYER_DY : BY;
+        s_segy[i] = s_seg[i].layer ? BEAM_Y + LAYER_DY : BEAM_Y;
     }
     s_nbody = nbody < 0 ? 0 : nbody > MAXBODY ? MAXBODY : nbody;
     memcpy(s_body, body, sizeof *body * (size_t)s_nbody);
@@ -158,7 +158,7 @@ static float obj_sdf(const Obj *o, float x, float y, float z, int *mat)
         break;
     }
     case O_LIFT: {                                        /* light lift: a glass tube spanning both beam heights, a ring at each */
-        float r = sqrtf(x * x + z * z), q = r - 0.19f, y1 = y - (BY - 1), y2 = y - (BY - 1 + LAYER_DY);
+        float r = sqrtf(x * x + z * z), q = r - 0.19f, y1 = y - (BEAM_Y - 1), y2 = y - (BEAM_Y - 1 + LAYER_DY);
         e = fmaxf(r - 0.14f, fabsf(y - 1.05f) - 0.64f);
         if (e < d) { d = e; *mat = M_LIFT; }
         e = fminf(sqrtf(q * q + y1 * y1), sqrtf(q * q + y2 * y2)) - 0.045f;
@@ -219,7 +219,7 @@ static void surface_light(float px, float py, float pz, float nx, float ny, floa
     }
 }
 
-/* light trace on the floor: beams float BY - 1 above the floor, so seen obliquely they seem off their cells.
+/* light trace on the floor: beams float BEAM_Y - 1 above the floor, so seen obliquely they seem off their cells.
  * A thin line on the floor right under each beam shows the cells it really crosses */
 static void floor_trace(float px, float pz, float fw, float *lr, float *lg, float *lb)
 {
@@ -240,7 +240,7 @@ static void floor_trace(float px, float pz, float fw, float *lr, float *lg, floa
 /* blocks at body height that darken the floor next to them */
 static inline int ao_solid(int x, int z)
 {
-    if ((unsigned)x >= RW || (unsigned)z >= RD) return 1;
+    if ((unsigned)x >= ROOM_W || (unsigned)z >= ROOM_D) return 1;
     int b = g_blk[1][z][x];
     return b == B_WALL || b == B_DOOR || b == B_GATE;
 }
@@ -271,7 +271,7 @@ static float floor_occlusion(float hx, float hz, int x, int z)
     for (int dz = -1; dz <= 1; dz++)                         /* objects stand on a base of radius ~0.4 */
         for (int dx = -1; dx <= 1; dx++) {
             int ox = x + dx, oz = z + dz;
-            if ((unsigned)ox >= RW || (unsigned)oz >= RD || !g_objat[oz][ox]) continue;
+            if ((unsigned)ox >= ROOM_W || (unsigned)oz >= ROOM_D || !g_objat[oz][ox]) continue;
             float ex = hx - ((float)ox + 0.5f), ez = hz - ((float)oz + 0.5f);
             occ += 0.7f * ao_fall(fmaxf(sqrtf(ex * ex + ez * ez) - 0.3f, 0), 0.32f);
         }
@@ -307,15 +307,15 @@ static float player_hit(const Body *pb, float ox, float oy, float oz, float dx, 
 
 static int near_wall(const Frame *F, int x, int z)
 {
-    if (x != 0 && z != 0 && x != RW - 1 && z != RD - 1) return 0;
-    float cx = (float)x + 0.5f - RW / 2.0f, cz = (float)z + 0.5f - RD / 2.0f;
+    if (x != 0 && z != 0 && x != ROOM_W - 1 && z != ROOM_D - 1) return 0;
+    float cx = (float)x + 0.5f - ROOM_W / 2.0f, cz = (float)z + 0.5f - ROOM_D / 2.0f;
     return cx * F->nearx + cz * F->nearz > 2.0f;
 }
 
 /* closest distance between a screen ray and a beam segment; *tc gets the distance along the ray to that point */
 static float ray_seg_dist(float ox, float oy, float oz, float dx, float dy, float dz, float tmax, const Seg *s, float *tc)
 {
-    float ax = s->x0, ay = BY, az = s->z0, ex = s->x1 - s->x0, ez = s->z1 - s->z0;
+    float ax = s->x0, ay = BEAM_Y, az = s->z0, ex = s->x1 - s->x0, ez = s->z1 - s->z0;
     float rx = ox - ax, ry = oy - ay, rz = oz - az;
     float a = dx * dx + dy * dy + dz * dz, e = ex * ex + ez * ez, f = ex * rx + ez * rz;
     float c = dx * rx + dy * ry + dz * rz, b = dx * ex + dz * ez, den = a * e - b * b;
@@ -349,7 +349,7 @@ static inline float dot_view(const Frame *F, const Ray *r) { return r->dx * F->f
 /* where the ray is inside the room box: from *t0 to *t1 (nothing when *t1 <= *t0) */
 static void room_span(const Ray *r, float *t0, float *t1)
 {
-    float o[3] = { r->ox, r->oy, r->oz }, d[3] = { r->dx, r->dy, r->dz }, size[3] = { RW, RH, RD };
+    float o[3] = { r->ox, r->oy, r->oz }, d[3] = { r->dx, r->dy, r->dz }, size[3] = { ROOM_W, ROOM_H, ROOM_D };
     *t0 = 0;
     *t1 = NO_HIT;
     for (int k = 0; k < 3; k++) {
@@ -421,9 +421,9 @@ static inline float boundary_step(float d) { return fabsf(1 / (fabsf(d) > 1e-8f 
 static void walk_start(Walk *w, const Ray *r, float t0)
 {
     float px = r->ox + r->dx * (t0 + 1e-4f), py = r->oy + r->dy * (t0 + 1e-4f), pz = r->oz + r->dz * (t0 + 1e-4f);
-    w->x = clampi((int)floorf(px), 0, RW - 1);
-    w->y = clampi((int)floorf(py), 0, RH - 1);
-    w->z = clampi((int)floorf(pz), 0, RD - 1);
+    w->x = clampi((int)floorf(px), 0, ROOM_W - 1);
+    w->y = clampi((int)floorf(py), 0, ROOM_H - 1);
+    w->z = clampi((int)floorf(pz), 0, ROOM_D - 1);
     w->sx = r->dx > 0 ? 1 : -1;
     w->sy = r->dy > 0 ? 1 : -1;
     w->sz = r->dz > 0 ? 1 : -1;
@@ -447,7 +447,7 @@ static int walk_next(Walk *w)
     if (w->tmx <= w->tmy && w->tmx <= w->tmz) { w->x += w->sx; w->tmx += w->tdx; w->axis = 0; }
     else if (w->tmy <= w->tmz) { w->y += w->sy; w->tmy += w->tdy; w->axis = 1; }
     else { w->z += w->sz; w->tmz += w->tdz; w->axis = 2; }
-    return (unsigned)w->x < RW && (unsigned)w->y < RH && (unsigned)w->z < RD;
+    return (unsigned)w->x < ROOM_W && (unsigned)w->y < ROOM_H && (unsigned)w->z < ROOM_D;
 }
 
 /* ---------- block faces ---------- */
@@ -848,7 +848,7 @@ static void add_beams(const Frame *F, const Ray *r, float thit, Acc *acc)
         const Seg *s = &s_seg[i];
         float lx = s->x1 - s->x0, lz = s->z1 - s->z0;                  /* n = ray x segment direction (segment y = 0) */
         float nx = r->dy * lz, ny = r->dz * lx - r->dx * lz, nz = -r->dy * lx;
-        float wn = (r->ox - s->x0) * nx + (s_seg_oy[i] - BY) * ny + (r->oz - s->z0) * nz;
+        float wn = (r->ox - s->x0) * nx + (s_seg_oy[i] - BEAM_Y) * ny + (r->oz - s->z0) * nz;
         if (wn * wn > rmax2 * (nx * nx + ny * ny + nz * nz)) continue;
         float tc, d = ray_seg_dist(r->ox, s_seg_oy[i], r->oz, r->dx, r->dy, r->dz, tm, s, &tc);
         /* the core is at least a pixel wide and fades as much (far beams do not break up);

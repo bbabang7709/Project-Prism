@@ -90,8 +90,8 @@ static const char *FEAT[NFEAT] = {
 static unsigned features(const Level *lv)
 {
     unsigned f = 0;
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) {
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) {
             switch (lv->map[z][x]) {
             case 'P': f |= 1u << F_PRISM; break;
             case 'S': f |= 1u << F_SPLIT; break;

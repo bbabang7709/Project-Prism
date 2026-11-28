@@ -147,7 +147,7 @@ static void setup_frame(const View *v, int W, int H, int frame)
         /* Look at the room centre, pulled a little toward the camera:
          * seen obliquely from above, the near edge stretches further down the screen */
         float hl = sqrtf(F->fx * F->fx + F->fz * F->fz) + 1e-6f, pull = 1.2f;
-        float tx = RW / 2.0f - F->fx / hl * pull, tz = RD / 2.0f - F->fz / hl * pull;
+        float tx = ROOM_W / 2.0f - F->fx / hl * pull, tz = ROOM_D / 2.0f - F->fz / hl * pull;
         F->ox = tx - F->fx * v->cam_dist;
         F->oy = 1.0f - F->fy * v->cam_dist;
         F->oz = tz - F->fz * v->cam_dist;

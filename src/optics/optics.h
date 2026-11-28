@@ -3,7 +3,7 @@
  * mirror reflection, half-mirror splitting, prism dispersion, glass refraction (Snell's law, total internal
  * reflection), colour filters, portals (continue from the paired portal), boxes (stop) and sensors (record light).
  *
- * Input   the world (g_blk, g_obj, g_objat) and the bodies that block light (radius PR)
+ * Input   the world (g_blk, g_obj, g_objat) and the bodies that block light (radius PLAYER_R)
  * Output  g_seg / g_nseg      beam segments (drawn by the renderer)
  *         g_obj[i].got, .lit  light received by crystals and sensors, and whether they are lit
  *         return value        whether every crystal is lit

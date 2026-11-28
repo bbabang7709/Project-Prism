@@ -59,7 +59,7 @@ void game_reset(void)
 int game_body_on_cell(const Player *p, int x, int z)
 {
     float qx = clampf(p->x, (float)x, (float)x + 1), qz = clampf(p->z, (float)z, (float)z + 1);
-    return (qx - p->x) * (qx - p->x) + (qz - p->z) * (qz - p->z) < PR * PR;
+    return (qx - p->x) * (qx - p->x) + (qz - p->z) * (qz - p->z) < PLAYER_R * PLAYER_R;
 }
 
 /* set of lit sensors (one bit per object). A sensor's lit is the previous light result */
@@ -86,8 +86,8 @@ static void update_plates(void)
             plates[c]++;
             all[c] &= g_obj[i].lit;
         }
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) {
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) {
             if (lv->map[z][x] != '_') continue;
             int pressed = g_objat[z][x] != 0, c = lv->chan[z][x] & 3;
             for (int i = 0; i < MAXPLAYER && !pressed; i++)
@@ -96,8 +96,8 @@ static void update_plates(void)
             plates[c]++;
             all[c] &= pressed;
         }
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) {
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) {
             if (lv->map[z][x] != '=') continue;
             int c = lv->chan[z][x] & 3, open = plates[c] > 0 && all[c];
             for (int i = 0; i < MAXPLAYER && !open; i++)
@@ -250,25 +250,25 @@ static void undo(int p)
 
 static int cell_free(int x, int z)
 {
-    return x > 0 && z > 0 && x < RW - 1 && z < RD - 1 && g_blk[1][z][x] == B_AIR && !g_objat[z][x] &&
+    return x > 0 && z > 0 && x < ROOM_W - 1 && z < ROOM_D - 1 && g_blk[1][z][x] == B_AIR && !g_objat[z][x] &&
            g_levels[g_cur_level].map[z][x] != '=';       /* nothing can be placed on an open gate cell */
 }
 
 /* with self's body (circle) at (x, z), does it overlap a wall, glass, an object cell or another player */
 static int circle_hits(int self, float x, float z)
 {
-    for (int cz = (int)floorf(z - PR); cz <= (int)floorf(z + PR); cz++)
-        for (int cx = (int)floorf(x - PR); cx <= (int)floorf(x + PR); cx++) {
-            int solid = cx < 0 || cz < 0 || cx >= RW || cz >= RD || g_blk[1][cz][cx] != B_AIR || g_objat[cz][cx] ||
+    for (int cz = (int)floorf(z - PLAYER_R); cz <= (int)floorf(z + PLAYER_R); cz++)
+        for (int cx = (int)floorf(x - PLAYER_R); cx <= (int)floorf(x + PLAYER_R); cx++) {
+            int solid = cx < 0 || cz < 0 || cx >= ROOM_W || cz >= ROOM_D || g_blk[1][cz][cx] != B_AIR || g_objat[cz][cx] ||
                         g_blk[0][cz][cx] == B_HATCH;      /* people cannot pass a hatch */
             if (!solid) continue;
             float qx = clampf(x, (float)cx, (float)cx + 1), qz = clampf(z, (float)cz, (float)cz + 1);
-            if ((qx - x) * (qx - x) + (qz - z) * (qz - z) < PR * PR) return 1;
+            if ((qx - x) * (qx - x) + (qz - z) * (qz - z) < PLAYER_R * PLAYER_R) return 1;
         }
     for (int i = 0; i < MAXPLAYER; i++) {
         if (i == self || !g_pl[i].on) continue;
         float dx = g_pl[i].x - x, dz = g_pl[i].z - z;
-        if (dx * dx + dz * dz < 4 * PR * PR) return 1;
+        if (dx * dx + dz * dz < 4 * PLAYER_R * PLAYER_R) return 1;
     }
     return 0;
 }
@@ -290,14 +290,14 @@ void game_find_target(int p)
         float tmy = fabsf(dy) > 1e-6f ? (dy > 0 ? (float)y + 1 - oy : oy - (float)y) * tdy : 1e30f;
         float tmz = fabsf(dz) > 1e-6f ? (dz > 0 ? (float)z + 1 - oz : oz - (float)z) * tdz : 1e30f;
         for (int i = 0; i < 24; i++) {
-            int axis, in_hatch = x >= 0 && z >= 0 && x < RW && z < RD && g_blk[0][z][x] == B_HATCH;
+            int axis, in_hatch = x >= 0 && z >= 0 && x < ROOM_W && z < ROOM_D && g_blk[0][z][x] == B_HATCH;
             float t;
             if (tmx < tmy && tmx < tmz) { t = tmx; x += sx; tmx += tdx; axis = 0; }
             else if (tmy < tmz) { t = tmy; y += sy; tmy += tdy; axis = 1; }
             else { t = tmz; z += sz; tmz += tdz; axis = 2; }
-            if (t > 4.5f || x < 0 || z < 0 || x >= RW || z >= RD || y < 0) return;
+            if (t > 4.5f || x < 0 || z < 0 || x >= ROOM_W || z >= ROOM_D || y < 0) return;
             if (in_hatch && axis != 1) return;            /* objects and floor beyond a hatch (the other room) cannot be aimed at */
-            if (y >= RH) continue;
+            if (y >= ROOM_H) continue;
             if (y == 1 && g_objat[z][x]) { pl->tobj = g_objat[z][x] - 1; return; }
             int b = g_blk[y][z][x];
             if (b != B_AIR) {
@@ -307,7 +307,7 @@ void game_find_target(int p)
         }
     } else {
         int x = (int)floorf(pl->x + sinf(pl->yaw) * 0.85f), z = (int)floorf(pl->z + cosf(pl->yaw) * 0.85f);
-        if (x < 0 || z < 0 || x >= RW || z >= RD) return;
+        if (x < 0 || z < 0 || x >= ROOM_W || z >= ROOM_D) return;
         if (g_objat[z][x]) pl->tobj = g_objat[z][x] - 1;
         else if (cell_free(x, z)) { pl->tx = x; pl->tz = z; }
     }

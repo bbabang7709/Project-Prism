@@ -77,10 +77,10 @@ void editor_open(const Level *src)
     } else {                                              /* new room: an empty walled room with a door on the right */
         memset(&s_lv, 0, sizeof s_lv);
         snprintf(s_lv.name, sizeof s_lv.name, "새 방");
-        for (int z = 0; z < RD; z++)
-            for (int x = 0; x < RW; x++)
-                s_lv.map[z][x] = (x == 0 || z == 0 || x == RW - 1 || z == RD - 1) ? '#' : '.';
-        s_lv.map[5][RW - 1] = s_lv.map[6][RW - 1] = 'D';
+        for (int z = 0; z < ROOM_D; z++)
+            for (int x = 0; x < ROOM_W; x++)
+                s_lv.map[z][x] = (x == 0 || z == 0 || x == ROOM_W - 1 || z == ROOM_D - 1) ? '#' : '.';
+        s_lv.map[5][ROOM_W - 1] = s_lv.map[6][ROOM_W - 1] = 'D';
         s_lv.sx = 2; s_lv.sz = 6; s_lv.face = 'E';
         s_file[0] = 0;
     }
@@ -108,22 +108,22 @@ static void move_cursor(int up, int right)
     float vx = fx * (float)up + rx * (float)right, vz = fz * (float)up + rz * (float)right;
     if (fabsf(vx) >= fabsf(vz)) s_cx += vx > 0 ? 1 : -1;
     else s_cz += vz > 0 ? 1 : -1;
-    s_cx = s_cx < 0 ? 0 : s_cx >= RW ? RW - 1 : s_cx;
-    s_cz = s_cz < 0 ? 0 : s_cz >= RD ? RD - 1 : s_cz;
+    s_cx = s_cx < 0 ? 0 : s_cx >= ROOM_W ? ROOM_W - 1 : s_cx;
+    s_cz = s_cz < 0 ? 0 : s_cz >= ROOM_D ? ROOM_D - 1 : s_cz;
 }
 
 static int count_objects(void)
 {
     int n = 0;
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) n += strchr(OBJ_CHARS, s_lv.map[z][x]) != NULL;
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) n += strchr(OBJ_CHARS, s_lv.map[z][x]) != NULL;
     return n;
 }
 
 static void place(void)
 {
     char c = TOOLS[s_tool].c, *cell = &s_lv.map[s_cz][s_cx];
-    int border = s_cx == 0 || s_cz == 0 || s_cx == RW - 1 || s_cz == RD - 1;
+    int border = s_cx == 0 || s_cz == 0 || s_cx == ROOM_W - 1 || s_cz == ROOM_D - 1;
     if (c == '@') {
         if (*cell != '.') { msg("시작 위치는 빈 바닥에만 둘 수 있어요"); return; }
         s_lv.sx = s_cx; s_lv.sz = s_cz;
@@ -153,8 +153,8 @@ static void place(void)
     if (*cell == c) return;
     if (c == 'T') {                                       /* at most one pair of portals */
         int n = 0;
-        for (int z = 0; z < RD; z++)
-            for (int x = 0; x < RW; x++) n += s_lv.map[z][x] == 'T';
+        for (int z = 0; z < ROOM_D; z++)
+            for (int x = 0; x < ROOM_W; x++) n += s_lv.map[z][x] == 'T';
         if (n >= 2) { msg("순간이동 고리는 한 쌍(2개)까지 놓을 수 있어요"); return; }
     }
     if (strchr(OBJ_CHARS, c) && !strchr(OBJ_CHARS, *cell) && count_objects() >= MAXOBJ) {
@@ -170,7 +170,7 @@ static void place(void)
 
 static void erase(void)
 {
-    int border = s_cx == 0 || s_cz == 0 || s_cx == RW - 1 || s_cz == RD - 1;
+    int border = s_cx == 0 || s_cz == 0 || s_cx == ROOM_W - 1 || s_cz == ROOM_D - 1;
     char want = border ? '#' : '.';
     if (s_lv.map[s_cz][s_cx] == want) return;
     s_lv.map[s_cz][s_cx] = want;
@@ -206,8 +206,8 @@ static void verify(void)
     char err[160];
     if (world_check_level(&s_lv, err, sizeof err) < 0) { msg("%s", err); return; }
     int k = 0;
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) k += s_lv.map[z][x] == 'M' || s_lv.map[z][x] == 'S';
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) k += s_lv.map[z][x] == 'M' || s_lv.map[z][x] == 'S';
     if (k > SOLVE_MAX_MIRRORS) { msg("거울이 %d개라 모든 각도를 시험할 수 없어요 (%d개까지)", k, SOLVE_MAX_MIRRORS); return; }
     apply();
     game_solve_setup();                                   /* rooms solved only with someone standing or objects moved */

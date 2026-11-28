@@ -68,8 +68,8 @@ typedef struct {
 static Solution solve_from_start(void)
 {
     static Obj obj[MAXOBJ];
-    static int objat[RD][RW];
-    static uint8_t blk[RH][RD][RW];
+    static int objat[ROOM_D][ROOM_W];
+    static uint8_t blk[ROOM_H][ROOM_D][ROOM_W];
     static Player pl[MAXPLAYER];
     int nobj = g_nobj;
     memcpy(obj, g_obj, sizeof obj);

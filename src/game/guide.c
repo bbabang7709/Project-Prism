@@ -19,13 +19,13 @@
 static struct {
     int on, n, i, level, tx, tz;         /* tx, tz: the cell it points at */
     float x, z, yaw, bob;
-    signed char px[RW * RD], pz[RW * RD];
+    signed char px[ROOM_W * ROOM_D], pz[ROOM_W * ROOM_D];
     int prev_hint_t;
 } s_guide;
 
 static int guide_walkable(int x, int z)
 {
-    if ((unsigned)x >= RW || (unsigned)z >= RD || g_objat[z][x]) return 0;
+    if ((unsigned)x >= ROOM_W || (unsigned)z >= ROOM_D || g_objat[z][x]) return 0;
     int f = g_blk[0][z][x];
     return (f == B_FLOOR || f == B_PLATE || f == B_PLATE_ON) && g_blk[1][z][x] == B_AIR;
 }
@@ -46,29 +46,29 @@ static void guide_start(const Player *me)
     else if (me->hint_x >= 0) { s_guide.tx = me->hint_x; s_guide.tz = me->hint_z; }
     else return;                                          /* a text-only hint: nothing to point at */
     /* breadth-first search over floor cells from the player's cell */
-    static short prev[RD][RW];
-    int qx[RW * RD], qz[RW * RD], head = 0, tail = 0, sx = (int)floorf(me->x), sz = (int)floorf(me->z), gx = -1, gz = -1;
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) prev[z][x] = -1;
-    if ((unsigned)sx < RW && (unsigned)sz < RD) { prev[sz][sx] = (short)(sz * RW + sx); qx[tail] = sx; qz[tail++] = sz; }
+    static short prev[ROOM_D][ROOM_W];
+    int qx[ROOM_W * ROOM_D], qz[ROOM_W * ROOM_D], head = 0, tail = 0, sx = (int)floorf(me->x), sz = (int)floorf(me->z), gx = -1, gz = -1;
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) prev[z][x] = -1;
+    if ((unsigned)sx < ROOM_W && (unsigned)sz < ROOM_D) { prev[sz][sx] = (short)(sz * ROOM_W + sx); qx[tail] = sx; qz[tail++] = sz; }
     while (head < tail && gx < 0) {
         int x = qx[head], z = qz[head++];
         if (guide_goal(x, z)) { gx = x; gz = z; break; }
         static const int D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
         for (int k = 0; k < 4; k++) {
             int nx = x + D[k][0], nz = z + D[k][1];
-            if ((unsigned)nx >= RW || (unsigned)nz >= RD || prev[nz][nx] >= 0 || !guide_walkable(nx, nz)) continue;
-            prev[nz][nx] = (short)(z * RW + x);
+            if ((unsigned)nx >= ROOM_W || (unsigned)nz >= ROOM_D || prev[nz][nx] >= 0 || !guide_walkable(nx, nz)) continue;
+            prev[nz][nx] = (short)(z * ROOM_W + x);
             qx[tail] = nx; qz[tail++] = nz;
         }
     }
     s_guide.n = s_guide.i = 0;
     if (gx >= 0) {                                        /* walk the path back from the goal */
-        int len = 0, c = gz * RW + gx;
-        while (c != sz * RW + sx && len < RW * RD) {
-            s_guide.px[len] = (signed char)(c % RW);
-            s_guide.pz[len++] = (signed char)(c / RW);
-            c = prev[c / RW][c % RW];
+        int len = 0, c = gz * ROOM_W + gx;
+        while (c != sz * ROOM_W + sx && len < ROOM_W * ROOM_D) {
+            s_guide.px[len] = (signed char)(c % ROOM_W);
+            s_guide.pz[len++] = (signed char)(c / ROOM_W);
+            c = prev[c / ROOM_W][c % ROOM_W];
         }
         for (int i = 0; i < len / 2; i++) {               /* reverse: start -> goal */
             signed char t = s_guide.px[i]; s_guide.px[i] = s_guide.px[len - 1 - i]; s_guide.px[len - 1 - i] = t;

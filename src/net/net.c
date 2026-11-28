@@ -120,13 +120,13 @@ static int send_level(int fd)
     put8(&w, (unsigned)g_cur_level);
     put8(&w, (unsigned)g_nlevels);
     putbytes(&w, lv->name, sizeof lv->name);
-    for (int z = 0; z < RD; z++) putbytes(&w, lv->map[z], RW);
-    for (int z = 0; z < RD; z++) putbytes(&w, lv->rot[z], RW);
+    for (int z = 0; z < ROOM_D; z++) putbytes(&w, lv->map[z], ROOM_W);
+    for (int z = 0; z < ROOM_D; z++) putbytes(&w, lv->rot[z], ROOM_W);
     put8(&w, (unsigned)lv->sx);
     put8(&w, (unsigned)lv->sz);
     put8(&w, (unsigned char)lv->face);
     put8(&w, (unsigned)lv->coop);
-    for (int z = 0; z < RD; z++) putbytes(&w, lv->chan[z], RW);
+    for (int z = 0; z < ROOM_D; z++) putbytes(&w, lv->chan[z], ROOM_W);
     put8(&w, (unsigned)lv->has_start2);
     put8(&w, (unsigned)lv->sx2);
     put8(&w, (unsigned)lv->sz2);
@@ -182,23 +182,23 @@ static void apply_level(Rd *r)
     memset(&lv, 0, sizeof lv);
     getbytes(r, lv.name, sizeof lv.name);
     lv.name[sizeof lv.name - 1] = 0;
-    for (int z = 0; z < RD; z++) { getbytes(r, lv.map[z], RW); lv.map[z][RW] = 0; }
-    for (int z = 0; z < RD; z++) getbytes(r, lv.rot[z], RW);
+    for (int z = 0; z < ROOM_D; z++) { getbytes(r, lv.map[z], ROOM_W); lv.map[z][ROOM_W] = 0; }
+    for (int z = 0; z < ROOM_D; z++) getbytes(r, lv.rot[z], ROOM_W);
     lv.sx = (int)get8(r);
     lv.sz = (int)get8(r);
     lv.face = (char)get8(r);
     lv.coop = (int)get8(r);
-    for (int z = 0; z < RD; z++) getbytes(r, lv.chan[z], RW);
+    for (int z = 0; z < ROOM_D; z++) getbytes(r, lv.chan[z], ROOM_W);
     lv.has_start2 = (int)get8(r) != 0;
     lv.sx2 = (int)get8(r);
     lv.sz2 = (int)get8(r);
     lv.face2 = (char)get8(r);
     if (r->bad) return;
     char err[160];
-    if (lv.sx >= RW || lv.sz >= RD || (lv.has_start2 && (lv.sx2 >= RW || lv.sz2 >= RD || !strchr("ESWN", lv.face2) || !lv.face2)) ||
+    if (lv.sx >= ROOM_W || lv.sz >= ROOM_D || (lv.has_start2 && (lv.sx2 >= ROOM_W || lv.sz2 >= ROOM_D || !strchr("ESWN", lv.face2) || !lv.face2)) ||
         world_check_level(&lv, err, sizeof err) < 0) { r->bad = 1; return; }
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) lv.rot[z][x] &= 7;
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) lv.rot[z][x] &= 7;
     g_levels[idx] = lv;
     g_nlevels = n;
     g_cur_level = idx;
@@ -232,10 +232,10 @@ static void apply_state(Rd *r)
         p->tut = (int)get8(r);
         /* range-check what arrived: object numbers index arrays on screen and coordinates become cell numbers */
         if (!finite_f(p->x) || !finite_f(p->z) || !finite_f(yw) || !finite_f(pt) || !finite_f(p->y) || p->y < 0 || p->y > JUMP_MAX ||
-            p->x < 0 || p->z < 0 || p->x > RW || p->z > RD ||
+            p->x < 0 || p->z < 0 || p->x > ROOM_W || p->z > ROOM_D ||
             p->carry < -1 || p->carry >= g_nobj || p->tobj < -1 || p->tobj >= g_nobj ||
-            p->tx < -1 || p->tx >= RW || p->tz < -1 || p->tz >= RD ||
-            p->hint_obj < -1 || p->hint_obj >= g_nobj || p->hint_x < -1 || p->hint_x >= RW || p->hint_z < -1 || p->hint_z >= RD || p->tut > TUT_STEPS) { r->bad = 1; return; }
+            p->tx < -1 || p->tx >= ROOM_W || p->tz < -1 || p->tz >= ROOM_D ||
+            p->hint_obj < -1 || p->hint_obj >= g_nobj || p->hint_x < -1 || p->hint_x >= ROOM_W || p->hint_z < -1 || p->hint_z >= ROOM_D || p->tut > TUT_STEPS) { r->bad = 1; return; }
     }
     int seq = (int)get16(r), ml = (int)get16(r);
     char msg[sizeof g_pl[0].msg];
@@ -248,7 +248,7 @@ static void apply_state(Rd *r)
     for (int i = 0; i < nobj; i++) {
         Obj *o = &g_obj[i];
         o->x = (int)get8(r); o->z = (int)get8(r); o->rot = (int)get8(r) & 7; o->held = (int)get8(r) != 0;
-        if (o->x >= RW || o->z >= RD) { r->bad = 1; return; }
+        if (o->x >= ROOM_W || o->z >= ROOM_D) { r->bad = 1; return; }
         if (!o->held) g_objat[o->z][o->x] = i + 1;
     }
     Player *me = &g_pl[g_me];

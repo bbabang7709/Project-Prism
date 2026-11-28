@@ -51,8 +51,8 @@ typedef struct {
 
 typedef struct {
     char name[64];
-    char map[RD][RW + 1];
-    signed char rot[RD][RW];  /* starting angle of each object */
+    char map[ROOM_D][ROOM_W + 1];
+    signed char rot[ROOM_D][ROOM_W];  /* starting angle of each object */
     int sx, sz;               /* start cell */
     char face;                /* starting facing: 'E' 'S' 'W' 'N' */
     int coop;                 /* two-player room (skipped when solo) */
@@ -62,7 +62,7 @@ typedef struct {
     int nmove;                /* for the solver: solved after moving objects (move x1 z1 x2 z2) */
     signed char move[4][4];
     char file[64];            /* file name it was read from (no folder); empty for the built-in room or a new room */
-    signed char chan[RD][RW]; /* link number 0-3 of plates, sensors and gates (link lines) */
+    signed char chan[ROOM_D][ROOM_W]; /* link number 0-3 of plates, sensors and gates (link lines) */
     int has_start2, sx2, sz2; /* player 2's start cell (start2 line) */
     char face2;
     int has_stand2, stand2_x, stand2_z;   /* for the solver: a second person (second stand line) */
@@ -75,9 +75,9 @@ extern const float CHAN_COL[4][3];       /* colour of each link number (0 cyan, 
 extern Level g_levels[MAXLEVEL];
 extern int g_nlevels, g_cur_level;       /* number of rooms, current room (from 0) */
 
-extern uint8_t g_blk[RH][RD][RW];
+extern uint8_t g_blk[ROOM_H][ROOM_D][ROOM_W];
 extern Obj g_obj[MAXOBJ];
-extern int g_nobj, g_objat[RD][RW];
+extern int g_nobj, g_objat[ROOM_D][ROOM_W];
 
 /* read the *.lvl files in dir in name order.
  * Returns the number of rooms: 0 if the folder is missing, -1 with "file:line: reason" in err if a file is wrong */
