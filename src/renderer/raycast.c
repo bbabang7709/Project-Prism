@@ -735,7 +735,7 @@ void raycast_icon(int obj, int x0, int y0, int w, int h, float paspect, float ya
             float il = 1 / sqrtf(dx * dx + dy * dy + dz * dz);
             dx *= il; dy *= il; dz *= il;
             float bgk = (float)j / (float)h;                         /* background: the panel colour, a little lighter at the bottom */
-            uint32_t col = pack(26 + 10 * bgk, 30 + 10 * bgk, 42 + 14 * bgk);
+            uint32_t col = pack(22 + 8 * bgk, 26 + 8 * bgk, 33 + 10 * bgk);
             float t = 0.3f;
             int mat = 0, hit = 0;
             for (int k = 0; k < 80 && t < dist * 2.5f; k++) {

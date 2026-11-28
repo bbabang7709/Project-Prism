@@ -2,13 +2,10 @@
 
 #include <stdio.h>
 #include <string.h>
-#include "game/game.h"
-#include "game/hud.h"
 #include "game/progress.h"
 #include "platform/input.h"
 #include "platform/terminal.h"
 #include "game/ui.h"
-#include "renderer/renderer.h"
 #include "world/world.h"
 
 enum { IT_SOLO, IT_HOST, IT_JOIN, IT_EDIT, IT_HELP, IT_QUIT, NITEM };
@@ -23,9 +20,7 @@ static int s_best[MAXLEVEL];            /* fewest moves per room (-1 if unsolved
 static int s_opened;                    /* first time the menu opens (start at the first unsolved room) */
 static char s_addr[64];                 /* address to join */
 static int s_editing;                   /* typing the address */
-static int s_help;                      /* showing the controls */
 static char s_msg[160];
-static float s_yaw = 0.62f;             /* background camera */
 
 void menu_message(const char *msg) { snprintf(s_msg, sizeof s_msg, "%s", msg ? msg : ""); }
 
@@ -48,17 +43,13 @@ void menu_open(const char *msg)
     if (s_room_solo >= s_nsolo) s_room_solo = 0;
     if (s_room_host >= s_nall) s_room_host = 0;
     if (s_room_edit > s_nall) s_room_edit = s_nall;
-    s_editing = s_help = 0;
+    s_editing = 0;
     menu_message(msg);
 }
 
 MenuChoice menu_key(int vk)
 {
     MenuChoice c = { MENU_NONE, 0, NULL };
-    if (s_help) {                                         /* controls page: any key closes it */
-        if (vk == VK_ENTER || vk == VK_ESC || vk == VK_BACK) s_help = 0;
-        return c;
-    }
     if (s_editing) {
         if (vk == VK_BACK) { size_t n = strlen(s_addr); if (n) s_addr[n - 1] = 0; }
         else if (vk == VK_ESC) s_editing = 0;
@@ -69,8 +60,8 @@ MenuChoice menu_key(int vk)
         return c;
     }
     switch (vk) {
-    case VK_UP: s_sel = (s_sel + NITEM - 1) % NITEM; break;
-    case VK_DOWN: s_sel = (s_sel + 1) % NITEM; break;
+    case VK_UP: s_sel = (s_sel + NITEM - 1) % NITEM; s_msg[0] = 0; break;
+    case VK_DOWN: s_sel = (s_sel + 1) % NITEM; s_msg[0] = 0; break;
     case VK_LEFT:
     case VK_RIGHT: {
         int d = vk == VK_LEFT ? -1 : 1;
@@ -84,10 +75,9 @@ MenuChoice menu_key(int vk)
         else if (s_sel == IT_SOLO) menu_message("혼자 할 수 있는 방이 없어요");
         else if (s_sel == IT_HOST) { c.what = MENU_HOST; c.level = s_room_host; }
         else if (s_sel == IT_EDIT) { c.what = MENU_EDIT; c.level = s_room_edit < s_nall ? s_room_edit : -1; }
-        else if (s_sel == IT_JOIN) { s_editing = 1; menu_message("호스트 주소를 입력하고 Enter (예: 192.168.0.10 또는 127.0.0.1:5462)"); }
-        else if (s_sel == IT_HELP) s_help = 1;
-        else c.what = MENU_QUIT;
-        break;
+        else if (s_sel == IT_JOIN) { s_editing = 1; s_msg[0] = 0; }
+        else if (s_sel == IT_QUIT) c.what = MENU_QUIT;
+        break;                                            /* controls: already shown beside the list */
     case VK_ESC: c.what = MENU_QUIT; break;
     }
     return c;
@@ -102,113 +92,142 @@ void menu_text(int ch)
 
 /* ---------- drawing ---------- */
 
-/* controls page: key caps and what they do */
-static void draw_help(int x0, int y0, int w)
+#define PANEL_H 12                      /* rows of the item list and of the panel beside it */
+
+/* a scrolling list of rooms in the side panel. idx[k] = g_levels index of row k (-1 = "new room"), sel = selected row */
+static void draw_rooms(int x, int y, int w, int rows, const int *idx, int n, int sel, int coop_tag)
+{
+    int first = sel - rows / 2;
+    if (first > n - rows) first = n - rows;
+    if (first < 0) first = 0;
+    for (int r = 0; r < rows && first + r < n; r++) {
+        int k = first + r, lv = idx[k], on = k == sel;
+        uint32_t bg = on ? UI_PANEL_HI : UI_BG;
+        ui_fill(x, y + r, w, 1, bg);
+        if (on) ui_text(x, y + r, UI_ACCENT, bg, "▌");
+        if (lv < 0) { ui_text(x + 2, y + r, on ? UI_TEXT : UI_DIM, bg, "+ 새 방 만들기"); continue; }
+        ui_text(x + 2, y + r, on ? UI_ACCENT : UI_FAINT, bg, "%02d", k + 1);
+        char right[32] = "";
+        uint32_t rc = UI_DIM;
+        if (coop_tag && s_coop[lv]) { snprintf(right, sizeof right, "2인"); rc = UI_COOP; }
+        else if (s_best[lv] >= 0) { snprintf(right, sizeof right, "✓ %d번", s_best[lv]); rc = on ? UI_GOLD : UI_DIM; }
+        int rw = term_str_w(right);
+        ui_text_clip(x + 6, y + r, on ? UI_TEXT : UI_DIM, bg, w - 8 - rw, s_names[lv]);
+        if (rw) ui_text(x + w - 1 - rw, y + r, rc, bg, "%s", right);
+    }
+    if (first > 0) ui_text(x + w - 1, y - 1, UI_FAINT, UI_BG, "▲");
+    if (first + rows < n) ui_text(x + w - 1, y + rows, UI_FAINT, UI_BG, "▼");
+}
+
+static void draw_controls(int x, int y, int w)
 {
     static const char *ROWS[][2] = {
-        { "W A S D", "걷기 (Shift를 누르고 있으면 달리기)" },
+        { "W A S D", "걷기 · Shift 달리기" },
         { "Space", "점프" },
-        { "방향키", "시선 (내려다보기: ←→ 카메라, ↑↓ 기울기)" },
-        { "F / 클릭", "물체 들기, 빈 바닥에 내려놓기" },
-        { "Q E / 휠", "겨눈 거울을 22.5도씩 돌리기" },
-        { "Tab  + -", "1인칭 ↔ 내려다보기 / 확대·축소" },
-        { "Z  R  I", "되돌리기 / 처음 상태로 / 힌트 (안내자가 길 안내)" },
-        { "V", "마우스 시선 (Windows mouselock 도우미)" },
-        { "H  G  P", "도움말 줄 / 화면 방식 / 성능 표시" },
-        { "ESC", "메뉴로 (메뉴에서는 끝내기)" },
+        { "방향키", "시선 · 내려다보기에서 카메라" },
+        { "F  클릭", "들기 / 내려놓기" },
+        { "Q E  휠", "거울을 22.5°씩 돌리기" },
+        { "Tab  + -", "시점 바꾸기 · 확대/축소" },
+        { "Z  R", "되돌리기 / 처음 상태로" },
+        { "I", "힌트 (안내자가 길을 알려 줌)" },
+        { "V", "마우스 시선 (Windows 도우미)" },
+        { "H G P", "도움말 줄 · 화면 방식 · 성능" },
     };
     int n = (int)(sizeof ROWS / sizeof ROWS[0]);
-    ui_frame(x0, y0, w, n + 5, 0x4A5470, UI_PANEL, "조작법");
-    for (int i = 0; i < n; i++) {
-        term_text(x0 + 3, y0 + 2 + i, 0xFFFFFF, UI_KEY, " %-8s ", ROWS[i][0]);
-        term_text(x0 + 15, y0 + 2 + i, UI_TEXT, UI_PANEL, "%s", ROWS[i][1]);
+    for (int i = 0; i < n && i < PANEL_H; i++) {
+        ui_text(x, y + i, UI_TEXT, UI_BG, "%s", ROWS[i][0]);
+        ui_text_clip(x + 11, y + i, UI_DIM, UI_BG, w - 11, ROWS[i][1]);
     }
-    term_text(x0 + 3, y0 + n + 3, UI_DIM, UI_PANEL, "모든 수정에 알맞은 색의 빛을 보내면 문이 열립니다.");
 }
 
 void menu_draw(int frame)
 {
-    if (g_cols < 80 || g_rows < 24) {
-        for (int r = 0; r < g_rows; r++) term_bar(r, 0x101010);
-        term_text(1, 1, 0xFFD060, 0x101010, "창이 작아요: 80x24 이상 (지금 %dx%d)", g_cols, g_rows);
-        term_present();
-        return;
-    }
-    /* background: the solved room seen from outside, slowly turning */
-    int W, H;
-    View v;
-    game_view(&v);
-    hud_frame_size(&W, &H, &v.paspect);
-    v.fp = 0;
-    v.nbody = 0;
-    v.tx = v.tz = v.sel_obj = -1;
-    s_yaw += 0.004f;
-    v.cam_yaw = s_yaw;
-    v.cam_pitch = -0.9f;
-    v.cam_dist = 18;
-    renderer_draw(&v, W, H, frame);
-    hud_blit(110);                                       /* darker background */
+    if (g_cols < 80 || g_rows < 24) { ui_too_small(); term_present(); return; }
+    ui_fill(0, 0, g_cols, g_rows, UI_BG);
 
-    int bw = 66 < g_cols - 4 ? 66 : g_cols - 4, bx = g_cols / 2 - bw / 2, top = g_rows / 2 - 11;
+    int cw = g_cols - 8 < 104 ? g_cols - 8 : 104, x0 = (g_cols - cw) / 2;
+    int lw = 24, rx = x0 + lw + 4, rw = x0 + cw - rx;    /* item list on the left, details on the right */
+    int top = (g_rows - 1 - 21) / 2;
     if (top < 1) top = 1;
 
-    /* title card: the logo in spectrum colours, as a prism splits white light */
-    ui_frame(bx, top, bw, 5, 0x4A5470, UI_BAR, NULL);
-    ui_logo(g_cols / 2 - 15, top + 1, UI_BAR, frame);
-    const char *sub = " 빛의 신전 · 터미널 3D 광학 퍼즐 ";
-    term_text(g_cols / 2 - term_str_w(sub) / 2, top + 4, 0xA8B0C4, UI_BAR, "%s", sub);
+    /* title, and progress on the right */
+    ui_logo(x0, top, UI_BG);
+    int sx = ui_text(x0, top + 5, UI_TEXT, UI_BG, "빛의 신전");
+    ui_text(x0 + sx, top + 5, UI_DIM, UI_BG, "   터미널 3D 광학 퍼즐");
     int solved = 0;
     for (int i = 0; i < s_nsolo; i++) solved += s_best[s_solo[i]] >= 0;
-    if (s_nsolo) ui_chip(bx + bw - 15, top, solved == s_nsolo ? 0x101420 : UI_INFO, solved == s_nsolo ? UI_OK : UI_BAR, "푼 방 %d/%d", solved, s_nsolo);
-
-    int iy = top + 5;
-    if (s_help) draw_help(bx, iy, bw);
-    else {
-        static const char *LABEL[NITEM] = { "혼자 하기", "호스트로 시작", "참가하기", "방 만들기", "조작법", "끝내기" };
-        static const char *DESC[NITEM] = {
-            "혼자서 방을 차례로 풀어요. ←→로 시작 방을 고릅니다",
-            "2인 협동: 다른 터미널이나 컴퓨터가 참가할 때까지 기다려요",
-            "2인 협동: 호스트 주소를 입력하고 Enter",
-            "레벨 에디터: 방을 고치거나 새로 만들어요",
-            "모든 키와 규칙 보기",
-            "게임을 끝내요",
-        };
-        ui_frame(bx, iy, bw, NITEM * 2 + 2, 0x4A5470, UI_PANEL, NULL);
-        for (int i = 0; i < NITEM; i++) {
-            int y = iy + 1 + i * 2, on = i == s_sel;
-            uint32_t bg = on ? UI_PANEL_HI : UI_PANEL, fg = on ? 0xFFFFFF : 0xC8CCD8;
-            ui_fill(bx + 1, y, bw - 2, 1, bg);
-            if (on) term_text(bx + 1, y, UI_GOLD, bg, "▌");
-            term_text(bx + 3, y, on ? UI_GOLD : 0x6A7088, bg, on ? "▶" : "·");
-            term_text(bx + 6, y, fg, bg, "%s", LABEL[i]);
-            if (i == IT_HOST || i == IT_JOIN) term_text(bx + 6 + term_str_w(LABEL[i]) + 1, y, 0xB8A8E8, bg, "2인");
-            char val[96] = "";
-            if (i == IT_SOLO && s_nsolo) {
-                int lv = s_solo[s_room_solo];
-                char done[32] = "";                       /* solved room: fewest moves */
-                if (s_best[lv] >= 0) snprintf(done, sizeof done, "  ✓ %d번", s_best[lv]);
-                snprintf(val, sizeof val, "◀ 방 %d  %.30s%s ▶", s_room_solo + 1, s_names[lv], done);
-            } else if (i == IT_HOST && s_nall) {
-                snprintf(val, sizeof val, "◀ 방 %d  %.34s%s ▶", s_room_host + 1, s_names[s_room_host], s_coop[s_room_host] ? " (2인)" : "");
-            } else if (i == IT_EDIT) {
-                if (s_room_edit < s_nall) snprintf(val, sizeof val, "◀ 방 %d  %.34s 고치기 ▶", s_room_edit + 1, s_names[s_room_edit]);
-                else snprintf(val, sizeof val, "◀ 새 방 ▶");
-            } else if (i == IT_JOIN) {
-                snprintf(val, sizeof val, "[%-21.21s%s]", s_addr, s_editing && (frame / 8) % 2 ? "_" : " ");
-            }
-            if (val[0]) term_text(bx + bw - 2 - term_str_w(val), y, on ? UI_INFO : 0x8088A0, bg, "%s", val);
-        }
-        term_text(bx + 2, iy + NITEM * 2 + 1, UI_DIM, UI_PANEL, " %s ", DESC[s_sel]);   /* what the selected item does */
+    if (s_nsolo && rw >= 20) {
+        char v[32];
+        snprintf(v, sizeof v, "%d / %d", solved, s_nsolo);
+        int vx = x0 + cw - term_str_w(v);
+        ui_text(vx - 6, top + 1, UI_DIM, UI_BG, "푼 방");
+        ui_text(vx, top + 1, solved == s_nsolo ? UI_OK : UI_TEXT, UI_BG, "%s", v);
+        ui_meter(x0 + cw - 18, top + 2, 18, (float)solved / (float)s_nsolo, solved == s_nsolo ? UI_OK : UI_ACCENT, UI_BG);
     }
+
+    /* items */
+    static const char *LABEL[NITEM] = { "혼자 하기", "호스트로 시작", "참가하기", "방 만들기", "조작법", "끝내기" };
+    int iy = top + 8;
+    for (int i = 0; i < NITEM; i++) {
+        int y = iy + i * 2, on = i == s_sel;
+        if (on) {
+            ui_fill(x0, y, lw, 1, UI_PANEL_HI);
+            ui_text(x0, y, UI_ACCENT, UI_PANEL_HI, "▌");
+        }
+        int w = ui_text(x0 + 3, y, on ? UI_TEXT : UI_DIM, on ? UI_PANEL_HI : UI_BG, "%s", LABEL[i]);
+        if (i == IT_HOST || i == IT_JOIN) ui_text(x0 + 4 + w, y, on ? UI_COOP : UI_FAINT, on ? UI_PANEL_HI : UI_BG, "2인");
+    }
+    for (int j = 0; j < PANEL_H - 1; j++) ui_text(rx - 2, iy + j, UI_LINE, UI_BG, "│");
+
+    /* details of the selected item */
+    static const char *DESC[NITEM] = {
+        "혼자서 방을 차례로 풀어요",
+        "다른 사람이 참가하면 둘이서 풀어요",
+        "호스트의 주소로 접속해요",
+        "방을 고치거나 새로 만들어요",
+        "",
+        "게임을 끝내요",
+    };
+    if (DESC[s_sel][0]) ui_text_clip(rx, iy, UI_DIM, UI_BG, rw, DESC[s_sel]);
+    int ly = iy + 2, lrows = PANEL_H - 4;
+    static int idx[MAXLEVEL + 1];
+    if (s_sel == IT_SOLO && s_nsolo) {
+        for (int k = 0; k < s_nsolo; k++) idx[k] = s_solo[k];
+        draw_rooms(rx, ly, rw, lrows, idx, s_nsolo, s_room_solo, 0);
+    } else if (s_sel == IT_HOST && s_nall) {
+        for (int k = 0; k < s_nall; k++) idx[k] = k;
+        draw_rooms(rx, ly, rw, lrows, idx, s_nall, s_room_host, 1);
+    } else if (s_sel == IT_EDIT) {
+        for (int k = 0; k < s_nall; k++) idx[k] = k;
+        idx[s_nall] = -1;
+        draw_rooms(rx, ly, rw, lrows, idx, s_nall + 1, s_room_edit, 0);
+    } else if (s_sel == IT_JOIN) {
+        int bw = rw < 40 ? rw : 40;
+        ui_text(rx, ly, UI_DIM, UI_BG, "호스트 주소");
+        ui_frame(rx, ly + 1, bw, 3, s_editing ? UI_ACCENT : UI_LINE, UI_PANEL, NULL);
+        if (s_addr[0] || s_editing) {
+            int w = ui_text_clip(rx + 2, ly + 2, UI_TEXT, UI_PANEL, bw - 5, s_addr);
+            if (s_editing && (frame / 8) % 2) ui_text(rx + 2 + w, ly + 2, UI_ACCENT, UI_PANEL, "▏");
+        } else {
+            ui_text_clip(rx + 2, ly + 2, UI_FAINT, UI_PANEL, bw - 4, "예: 192.168.0.10");
+        }
+        ui_text_clip(rx, ly + 5, UI_FAINT, UI_BG, rw, s_editing ? "Enter: 접속   ESC: 취소" : "Enter를 누르고 주소를 입력하세요");
+        ui_text_clip(rx, ly + 6, UI_FAINT, UI_BG, rw, "포트를 바꿨다면 127.0.0.1:5462처럼 붙여요");
+    } else if (s_sel == IT_HELP) {
+        draw_controls(rx, iy, rw);
+    }
+
+    /* notice and key hints */
+    if (s_msg[0]) ui_center(g_rows - 3, UI_GOLD, UI_BG, s_msg);
     term_bar(g_rows - 1, UI_BAR);
-    static const char *KE[] = { "글자", "입력", "Backspace", "지우기", "Enter", "접속", "ESC", "취소" };
-    static const char *KH[] = { "Enter", "닫기", "ESC", "닫기" };
-    static const char *KM[] = { "↑↓", "고르기", "←→", "시작 방 바꾸기", "Enter", "시작", "ESC", "끝내기" };
-    if (s_editing) ui_keys(1, g_rows - 1, UI_BAR, KE, 4);
-    else if (s_help) ui_keys(1, g_rows - 1, UI_BAR, KH, 2);
-    else ui_keys(1, g_rows - 1, UI_BAR, KM, 4);
-    if (s_msg[0]) ui_center(g_rows - 2, 0xFFE6A0, 0x22252F, s_msg);
-    else if (g_cols < 160)                                /* screen resolution comes from the terminal's cell count */
-        ui_center(g_rows - 2, UI_INFO, UI_BAR, " 더 선명하게 보려면 창을 최대화하거나 Ctrl + - 로 글자를 줄이세요 ");
+    static const char *KE[] = { "Enter", "접속", "Backspace", "지우기", "ESC", "취소" };
+    static const char *KR[] = { "↑↓", "고르기", "←→", "방 바꾸기", "Enter", "시작", "ESC", "끝내기" };
+    static const char *KM[] = { "↑↓", "고르기", "Enter", "선택", "ESC", "끝내기" };
+    int kw;
+    if (s_editing) kw = ui_keys(2, g_rows - 1, UI_BAR, KE, 3);
+    else if (s_sel == IT_SOLO || s_sel == IT_HOST || s_sel == IT_EDIT) kw = ui_keys(2, g_rows - 1, UI_BAR, KR, 4);
+    else kw = ui_keys(2, g_rows - 1, UI_BAR, KM, 3);
+    const char *tip = "더 선명하게: 창 최대화, Ctrl + -";     /* screen resolution comes from the terminal's cell count */
+    if (g_cols < 160 && 2 + kw + term_str_w(tip) + 2 < g_cols) ui_text(g_cols - 2 - term_str_w(tip), g_rows - 1, UI_FAINT, UI_BAR, "%s", tip);
     term_present();
 }

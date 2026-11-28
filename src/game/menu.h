@@ -1,11 +1,11 @@
 /*
- * Start menu, drawn over a slowly turning (solved) room:
+ * Start menu: the title, the items on the left and, beside them, what the selected item offers:
  *
- *   Solo            < start room >   (two-player rooms left out)
- *   Host            < start room >   (all rooms)
+ *   Solo            list of rooms, <- -> picks the start room (two-player rooms left out)
+ *   Host            list of all rooms
  *   Join            address field
- *   Make a room     < room to edit / new room >
- *   Controls
+ *   Make a room     list of rooms to edit, plus "new room"
+ *   Controls        the keys
  *   Quit
  *
  * It only turns keys into a MenuChoice; starting the game is main's job.
