@@ -8,6 +8,7 @@
 #include <string.h>
 #include "game/game.h"
 #include "game/hud.h"
+#include "game/solve.h"
 #include "platform/clock.h"
 #include "platform/terminal.h"
 #include "renderer/renderer.h"

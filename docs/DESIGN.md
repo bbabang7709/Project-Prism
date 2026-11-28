@@ -154,7 +154,7 @@ main ──> app/options (명령행 → Options 구조체)
   │                        │   │   │            ▲
   │                        │   │   └──> ui ──> platform/terminal
   │                        │   └──────> renderer ──> world (읽기), common (Seg, Body)
-  │                        ├──────────> guide, tutorial (게임 안의 작은 모듈)
+  │                        ├──────────> guide, tutorial, solve (게임 안의 작은 모듈)
   │                        └──────────> platform/input, platform/bridge
   ├────> world/watch (방 폴더 지켜보기: inotify, 수정 시각 지문)
   ├────> platform/bridge (마우스 잠금 도우미, 선택)

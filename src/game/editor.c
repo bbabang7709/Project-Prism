@@ -6,6 +6,7 @@
 #include <string.h>
 #include "game/game.h"
 #include "game/hud.h"
+#include "game/solve.h"
 #include "game/ui.h"
 #include "optics/optics.h"
 #include "platform/input.h"
