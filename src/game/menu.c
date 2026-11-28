@@ -7,24 +7,25 @@
 #include "game/progress.h"
 #include "platform/input.h"
 #include "platform/terminal.h"
+#include "game/ui.h"
 #include "renderer/renderer.h"
 #include "world/world.h"
 
 enum { IT_SOLO, IT_HOST, IT_JOIN, IT_EDIT, IT_HELP, IT_QUIT, NITEM };
 
-static int s_sel;                       /* 고른 항목 */
-static int s_solo[MAXLEVEL], s_nsolo;   /* 혼자 할 수 있는 방 (g_levels 번호) */
-static int s_room_solo, s_room_host;    /* 고른 시작 방: s_solo 안의 번호, g_levels 번호 */
-static int s_room_edit;                 /* 고칠 방: g_levels 번호, s_nall이면 새 방 */
+static int s_sel;                       /* selected item */
+static int s_solo[MAXLEVEL], s_nsolo;   /* rooms playable solo (g_levels indices) */
+static int s_room_solo, s_room_host;    /* chosen start room: index into s_solo, g_levels index */
+static int s_room_edit;                 /* room to edit: g_levels index, s_nall = new room */
 static char s_names[MAXLEVEL][64];
 static int s_coop[MAXLEVEL], s_nall;
-static int s_best[MAXLEVEL];            /* 방마다 가장 적은 조작 횟수 (못 풀었으면 -1) */
-static int s_opened;                    /* 처음 연 메뉴인가 (시작 방을 아직 못 푼 첫 방으로) */
-static char s_addr[64];                 /* 참가할 주소 */
-static int s_editing;                   /* 주소를 입력하는 중 */
-static int s_help;                      /* 조작법 보기 */
+static int s_best[MAXLEVEL];            /* fewest moves per room (-1 if unsolved) */
+static int s_opened;                    /* first time the menu opens (start at the first unsolved room) */
+static char s_addr[64];                 /* address to join */
+static int s_editing;                   /* typing the address */
+static int s_help;                      /* showing the controls */
 static char s_msg[160];
-static float s_yaw = 0.62f;             /* 배경 카메라 */
+static float s_yaw = 0.62f;             /* background camera */
 
 void menu_message(const char *msg) { snprintf(s_msg, sizeof s_msg, "%s", msg ? msg : ""); }
 
@@ -39,7 +40,7 @@ void menu_open(const char *msg)
         s_best[i] = progress_best(g_levels[i].file);
         if (!g_levels[i].coop) s_solo[s_nsolo++] = i;
     }
-    if (!s_opened) {                                      /* 이어 하기: 혼자 하기의 시작 방을 아직 못 푼 첫 방으로 */
+    if (!s_opened) {                                      /* continue: solo starts at the first unsolved room */
         s_opened = 1;
         for (int k = 0; k < s_nsolo; k++)
             if (s_best[s_solo[k]] < 0) { s_room_solo = k; break; }
@@ -54,7 +55,7 @@ void menu_open(const char *msg)
 MenuChoice menu_key(int vk)
 {
     MenuChoice c = { MENU_NONE, 0, NULL };
-    if (s_help) {                                         /* 조작법 화면: 아무 키나 닫는다 */
+    if (s_help) {                                         /* controls page: any key closes it */
         if (vk == VK_ENTER || vk == VK_ESC || vk == VK_BACK) s_help = 0;
         return c;
     }
@@ -94,49 +95,35 @@ MenuChoice menu_key(int vk)
 
 void menu_text(int ch)
 {
-    if (!s_editing || ch == ' ' || ch > 126) return;     /* 주소는 ASCII만 */
+    if (!s_editing || ch == ' ' || ch > 126) return;     /* addresses are ASCII only */
     size_t n = strlen(s_addr);
     if (n + 1 < sizeof s_addr) { s_addr[n] = (char)ch; s_addr[n + 1] = 0; }
 }
 
-/* ---------- 그리기 ---------- */
+/* ---------- drawing ---------- */
 
-/* 가운데 맞춰 글자를 쓴다 */
-static void center(int y, uint32_t fg, uint32_t bg, const char *s)
-{
-    term_text(g_cols / 2 - term_str_w(s) / 2, y, fg, bg, "%s", s);
-}
-
-/* 칸 버퍼에 상자를 칠한다 */
-static void box(int x0, int y0, int w, int h, uint32_t bg)
-{
-    for (int y = y0; y < y0 + h && y < g_rows; y++)
-        for (int x = x0; x < x0 + w && x < g_cols; x++)
-            if (x >= 0 && y >= 0) g_back[y][x] = (VCell){ 0xFFFFFF, bg, " ", 0 };
-}
-
+/* controls page: key caps and what they do */
 static void draw_help(int x0, int y0, int w)
 {
-    static const char *LINES[] = {
-        "W A S D        걷기",
-        "방향키          시선 (내려다보기: ←→ 카메라, ↑↓ 기울기)",
-        "F / 클릭       물체 들기, 빈 바닥에 내려놓기",
-        "Q E / 휠       겨눈 거울을 22.5도씩 돌리기",
-        "Tab            1인칭 ↔ 내려다보기",
-        "+ -            내려다보기 확대·축소",
-        "Z / R / I      되돌리기 / 방을 처음 상태로 / 힌트",
-        "H              도움말 줄 숨기기",
-        "G              화면 방식 (2×2 선명 ↔ 반블록)",
-        "ESC            메뉴로 (메뉴에서는 끝내기)",
-        "",
-        "모든 수정에 맞는 색의 빛을 보내면 문이 열립니다.",
-        "발판을 누르면 창살이 열리고, 몸은 빛을 가립니다.",
-        "감지기에 빛을 보내도 창살이 열리고, 상자는 빛을 막습니다.",
+    static const char *ROWS[][2] = {
+        { "W A S D", "걷기 (Shift를 누르고 있으면 달리기)" },
+        { "Space", "점프" },
+        { "방향키", "시선 (내려다보기: ←→ 카메라, ↑↓ 기울기)" },
+        { "F / 클릭", "물체 들기, 빈 바닥에 내려놓기" },
+        { "Q E / 휠", "겨눈 거울을 22.5도씩 돌리기" },
+        { "Tab  + -", "1인칭 ↔ 내려다보기 / 확대·축소" },
+        { "Z  R  I", "되돌리기 / 처음 상태로 / 힌트 (안내자가 길 안내)" },
+        { "V", "마우스 시선 (Windows mouselock 도우미)" },
+        { "H  G  P", "도움말 줄 / 화면 방식 / 성능 표시" },
+        { "ESC", "메뉴로 (메뉴에서는 끝내기)" },
     };
-    int n = (int)(sizeof LINES / sizeof LINES[0]);
-    box(x0, y0, w, n + 3, 0x1A1E2A);
-    term_text(x0 + 2, y0, 0xFFD27A, 0x1A1E2A, "조작법");
-    for (int i = 0; i < n; i++) term_text(x0 + 3, y0 + 2 + i, 0xD8DCE8, 0x1A1E2A, "%s", LINES[i]);
+    int n = (int)(sizeof ROWS / sizeof ROWS[0]);
+    ui_frame(x0, y0, w, n + 5, 0x4A5470, UI_PANEL, "조작법");
+    for (int i = 0; i < n; i++) {
+        term_text(x0 + 3, y0 + 2 + i, 0xFFFFFF, UI_KEY, " %-8s ", ROWS[i][0]);
+        term_text(x0 + 15, y0 + 2 + i, UI_TEXT, UI_PANEL, "%s", ROWS[i][1]);
+    }
+    term_text(x0 + 3, y0 + n + 3, UI_DIM, UI_PANEL, "모든 수정에 알맞은 색의 빛을 보내면 문이 열립니다.");
 }
 
 void menu_draw(int frame)
@@ -147,7 +134,7 @@ void menu_draw(int frame)
         term_present();
         return;
     }
-    /* 배경: 풀린 방을 바깥에서 내려다보며 천천히 돈다 */
+    /* background: the solved room seen from outside, slowly turning */
     int W, H;
     View v;
     game_view(&v);
@@ -160,29 +147,45 @@ void menu_draw(int frame)
     v.cam_pitch = -0.9f;
     v.cam_dist = 18;
     renderer_draw(&v, W, H, frame);
-    hud_blit(120);                                       /* 배경은 어둡게 */
+    hud_blit(110);                                       /* darker background */
 
-    int bw = 64 < g_cols - 4 ? 64 : g_cols - 4, bx = g_cols / 2 - bw / 2, top = g_rows / 2 - 11;
+    int bw = 66 < g_cols - 4 ? 66 : g_cols - 4, bx = g_cols / 2 - bw / 2, top = g_rows / 2 - 11;
     if (top < 1) top = 1;
-    box(bx, top, bw, 5, 0x161822);
-    center(top + 1, 0xFFD27A, 0x161822, "P  R  I  S  M");
-    center(top + 3, 0xA8B0C4, 0x161822, "빛의 신전  ·  터미널 3D 광학 퍼즐");
 
-    int iy = top + 6;
+    /* title card: the logo in spectrum colours, as a prism splits white light */
+    ui_frame(bx, top, bw, 5, 0x4A5470, UI_BAR, NULL);
+    ui_logo(g_cols / 2 - 15, top + 1, UI_BAR, frame);
+    const char *sub = " 빛의 신전 · 터미널 3D 광학 퍼즐 ";
+    term_text(g_cols / 2 - term_str_w(sub) / 2, top + 4, 0xA8B0C4, UI_BAR, "%s", sub);
+    int solved = 0;
+    for (int i = 0; i < s_nsolo; i++) solved += s_best[s_solo[i]] >= 0;
+    if (s_nsolo) ui_chip(bx + bw - 15, top, solved == s_nsolo ? 0x101420 : UI_INFO, solved == s_nsolo ? UI_OK : UI_BAR, "푼 방 %d/%d", solved, s_nsolo);
+
+    int iy = top + 5;
     if (s_help) draw_help(bx, iy, bw);
     else {
-        box(bx, iy, bw, NITEM * 2 + 1, 0x1A1E2A);
+        static const char *LABEL[NITEM] = { "혼자 하기", "호스트로 시작", "참가하기", "방 만들기", "조작법", "끝내기" };
+        static const char *DESC[NITEM] = {
+            "혼자서 방을 차례로 풀어요. ←→로 시작 방을 고릅니다",
+            "2인 협동: 다른 터미널이나 컴퓨터가 참가할 때까지 기다려요",
+            "2인 협동: 호스트 주소를 입력하고 Enter",
+            "레벨 에디터: 방을 고치거나 새로 만들어요",
+            "모든 키와 규칙 보기",
+            "게임을 끝내요",
+        };
+        ui_frame(bx, iy, bw, NITEM * 2 + 2, 0x4A5470, UI_PANEL, NULL);
         for (int i = 0; i < NITEM; i++) {
             int y = iy + 1 + i * 2, on = i == s_sel;
-            uint32_t bg = on ? 0x2E3550 : 0x1A1E2A, fg = on ? 0xFFFFFF : 0xC8CCD8;
-            for (int x = bx + 1; x < bx + bw - 1; x++) g_back[y][x] = (VCell){ fg, bg, " ", 0 };
-            static const char *LABEL[NITEM] = { "혼자 하기", "호스트로 시작 (2인 협동)", "참가하기 (2인 협동)", "방 만들기 (레벨 에디터)", "조작법", "끝내기" };
-            term_text(bx + 3, y, on ? 0xFFD27A : 0x6A7088, bg, on ? "▶" : " ");
+            uint32_t bg = on ? UI_PANEL_HI : UI_PANEL, fg = on ? 0xFFFFFF : 0xC8CCD8;
+            ui_fill(bx + 1, y, bw - 2, 1, bg);
+            if (on) term_text(bx + 1, y, UI_GOLD, bg, "▌");
+            term_text(bx + 3, y, on ? UI_GOLD : 0x6A7088, bg, on ? "▶" : "·");
             term_text(bx + 6, y, fg, bg, "%s", LABEL[i]);
+            if (i == IT_HOST || i == IT_JOIN) term_text(bx + 6 + term_str_w(LABEL[i]) + 1, y, 0xB8A8E8, bg, "2인");
             char val[96] = "";
             if (i == IT_SOLO && s_nsolo) {
                 int lv = s_solo[s_room_solo];
-                char done[32] = "";                       /* 푼 방: 가장 적은 조작 횟수 */
+                char done[32] = "";                       /* solved room: fewest moves */
                 if (s_best[lv] >= 0) snprintf(done, sizeof done, "  ✓ %d번", s_best[lv]);
                 snprintf(val, sizeof val, "◀ 방 %d  %.30s%s ▶", s_room_solo + 1, s_names[lv], done);
             } else if (i == IT_HOST && s_nall) {
@@ -193,16 +196,19 @@ void menu_draw(int frame)
             } else if (i == IT_JOIN) {
                 snprintf(val, sizeof val, "[%-21.21s%s]", s_addr, s_editing && (frame / 8) % 2 ? "_" : " ");
             }
-            if (val[0]) term_text(bx + bw - 2 - term_str_w(val), y, on ? 0x9FD4FF : 0x8088A0, bg, "%s", val);
+            if (val[0]) term_text(bx + bw - 2 - term_str_w(val), y, on ? UI_INFO : 0x8088A0, bg, "%s", val);
         }
+        term_text(bx + 2, iy + NITEM * 2 + 1, UI_DIM, UI_PANEL, " %s ", DESC[s_sel]);   /* what the selected item does */
     }
-    term_bar(g_rows - 1, 0x161822);
-    term_text(1, g_rows - 1, 0x9AA0B0, 0x161822, "%s",
-              s_editing ? "글자 입력   Backspace 지우기   Enter 접속   ESC 취소"
-              : s_help ? "Enter / ESC 닫기"
-                       : "↑↓ 고르기   ←→ 시작 방 바꾸기   Enter 시작   ESC 끝내기");
-    if (s_msg[0]) center(g_rows - 3, 0xFFE6A0, 0x22252F, s_msg);
-    else if (g_cols < 160)                                /* 화면 해상도는 터미널 칸 수로 정해진다 */
-        center(g_rows - 3, 0x9FD4FF, 0x161822, " 더 선명하게 보려면 창을 최대화하거나 Ctrl + - 로 글자를 줄이세요 ");
+    term_bar(g_rows - 1, UI_BAR);
+    static const char *KE[] = { "글자", "입력", "Backspace", "지우기", "Enter", "접속", "ESC", "취소" };
+    static const char *KH[] = { "Enter", "닫기", "ESC", "닫기" };
+    static const char *KM[] = { "↑↓", "고르기", "←→", "시작 방 바꾸기", "Enter", "시작", "ESC", "끝내기" };
+    if (s_editing) ui_keys(1, g_rows - 1, UI_BAR, KE, 4);
+    else if (s_help) ui_keys(1, g_rows - 1, UI_BAR, KH, 2);
+    else ui_keys(1, g_rows - 1, UI_BAR, KM, 4);
+    if (s_msg[0]) ui_center(g_rows - 2, 0xFFE6A0, 0x22252F, s_msg);
+    else if (g_cols < 160)                                /* screen resolution comes from the terminal's cell count */
+        ui_center(g_rows - 2, UI_INFO, UI_BAR, " 더 선명하게 보려면 창을 최대화하거나 Ctrl + - 로 글자를 줄이세요 ");
     term_present();
 }
