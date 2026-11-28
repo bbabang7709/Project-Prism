@@ -345,7 +345,8 @@ static void mouse_look_update(void)
     static int was_want = -1, was_conn = 0;
     int want = s_screen == SCREEN_PLAY && g_pl[g_me].fp && s_look;
     int conn = bridge_connected();
-    if (want != was_want || conn != was_conn) {        /* tell the helper again when it (re)connects or the window comes to the front */
+    /* tell the helper again when it (re)connects or the window comes to the front */
+    if (want != was_want || conn != was_conn) {
         bridge_send(want ? 'L' : 'U');
         if (conn && !was_conn && s_screen == SCREEN_PLAY) game_message(g_me, "마우스 시선 연결됨: 마우스로 둘러봐요 (V로 끄기)");
         was_want = want;

@@ -13,7 +13,8 @@
 void game_solve_setup(void)
 {
     const Level *lv = &g_levels[g_cur_level];
-    if (lv->has_stand) {                                  /* rooms solved only while someone stands on a given cell (two-player rooms, plate rooms) */
+    /* rooms solved only while someone stands on a given cell (two-player rooms, plate rooms) */
+    if (lv->has_stand) {
         g_pl[1].on = 1;
         g_pl[1].x = (float)lv->stand_x + 0.5f;
         g_pl[1].z = (float)lv->stand_z + 0.5f;
@@ -23,7 +24,8 @@ void game_solve_setup(void)
         g_pl[0].x = (float)lv->stand2_x + 0.5f;
         g_pl[0].z = (float)lv->stand2_z + 0.5f;
     }
-    for (int i = 0; i < lv->nmove; i++) {                 /* rooms solved only after moving objects (boxes onto plates or into beams) */
+    /* rooms solved only after moving objects (boxes onto plates or into beams) */
+    for (int i = 0; i < lv->nmove; i++) {
         const signed char *m = lv->move[i];
         int from_x = m[0], from_z = m[1], to_x = m[2], to_z = m[3];
         int oi = g_objat[from_z][from_x];

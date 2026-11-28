@@ -227,7 +227,8 @@ void menu_draw(int frame)
     if (s_editing) kw = ui_keys(2, g_rows - 1, UI_BAR, KE, 3);
     else if (s_sel == IT_SOLO || s_sel == IT_HOST || s_sel == IT_EDIT) kw = ui_keys(2, g_rows - 1, UI_BAR, KR, 4);
     else kw = ui_keys(2, g_rows - 1, UI_BAR, KM, 3);
-    const char *tip = "더 선명하게: 창 최대화, Ctrl + -";     /* screen resolution comes from the terminal's cell count */
+    /* screen resolution comes from the terminal's cell count */
+    const char *tip = "더 선명하게: 창 최대화, Ctrl + -";
     if (g_cols < 160 && 2 + kw + term_str_w(tip) + 2 < g_cols) ui_text(g_cols - 2 - term_str_w(tip), g_rows - 1, UI_FAINT, UI_BAR, "%s", tip);
     term_present();
 }

@@ -327,7 +327,8 @@ void editor_draw(int frame)
     v.tx = s_cx; v.tz = s_cz;                             /* mark the cursor cell */
     v.sel_obj = g_objat[s_cz][s_cx] - 1;                  /* yellow outline on the object at the cursor */
     v.seg = g_seg; v.nseg = g_nseg;
-    static Body start[2];                                 /* show people on the start cells (player 2's start in player 2's colour) */
+    /* show people on the start cells (player 2's start in player 2's colour) */
+    static Body start[2];
     start[0] = (Body){ (float)s_lv.sx + 0.5f, (float)s_lv.sz + 0.5f, 0, 0 };
     start[1] = (Body){ (float)s_lv.sx2 + 0.5f, (float)s_lv.sz2 + 0.5f, 1, 0 };
     v.bodies = start; v.nbody = s_lv.has_start2 ? 2 : 1;

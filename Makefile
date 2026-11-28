@@ -48,6 +48,14 @@ tests/out/baseline: tests/baseline.c
 	@mkdir -p $(dir $@)
 	$(CC) -Wall -Wextra -O2 -o $@ $<
 
+# Formatting rules of docs/STYLE.md: line width (120 columns), tabs, spaces at the end of a line
+style: tests/out/style
+	tests/out/style
+
+tests/out/style: tests/style.c
+	@mkdir -p $(dir $@)
+	$(CC) -Wall -Wextra -O2 -o $@ $<
+
 # Memory error checking build (AddressSanitizer + UndefinedBehaviorSanitizer): prism-san
 #   catches out-of-bounds access, use after free, leaks, integer overflow etc. while running
 SAN_FLAGS = -Wall -Wextra -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread
@@ -74,4 +82,4 @@ tools/mouselock.exe: tools/mouselock.c
 clean:
 	rm -rf build build-san prism prism-san tests/out
 
-.PHONY: all test check ref sanitize winhelper clean
+.PHONY: all test check style ref sanitize winhelper clean

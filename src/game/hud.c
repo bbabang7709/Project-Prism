@@ -130,7 +130,8 @@ static void quad_cell(const uint32_t p[4], VCell *v)
     int best = 15;
     float best_err = 1e30f, fr = 0, fg = 0, fb = 0, br = 0, bgc = 0, bb = 0;
     for (int m = 1; m < 16; m++) {
-        if (m != 15 && (m & 8)) continue;                 /* m and 15-m are the same split: only look at those with the bottom right in the background */
+        /* m and 15-m are the same split: only look at those with the bottom right in the background */
+        if (m != 15 && (m & 8)) continue;
         float s[2][3] = { { 0 } }, n[2] = { 0 };
         for (int i = 0; i < 4; i++) {
             int gi = (m >> i) & 1;
@@ -153,7 +154,8 @@ static void quad_cell(const uint32_t p[4], VCell *v)
     }
     uint32_t fc = (uint32_t)(fr + 0.5f) << 16 | (uint32_t)(fg + 0.5f) << 8 | (uint32_t)(fb + 0.5f);
     uint32_t bc = best == 15 ? fc : (uint32_t)(br + 0.5f) << 16 | (uint32_t)(bgc + 0.5f) << 8 | (uint32_t)(bb + 0.5f);
-    if (best == 15) put_cell(v, QUAD[3], fc, fc);        /* one colour: the same two colours on a half block (printed as a space) */
+    /* one colour: the same two colours on a half block (printed as a space) */
+    if (best == 15) put_cell(v, QUAD[3], fc, fc);
     else put_cell(v, QUAD[best], fc, bc);
 }
 

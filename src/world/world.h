@@ -39,7 +39,8 @@
 
 #define MAXLEVEL 32
 
-enum { B_AIR, B_FLOOR, B_WALL, B_GLASS, B_DOOR, B_PLATE, B_PLATE_ON, B_GATE, B_HATCH };   /* plate (up/pressed), gate, hatch floor */
+/* plate (up/pressed), gate, hatch floor */
+enum { B_AIR, B_FLOOR, B_WALL, B_GLASS, B_DOOR, B_PLATE, B_PLATE_ON, B_GATE, B_HATCH };
 enum { O_EMIT = 1, O_MIRROR, O_SPLIT, O_PRISM, O_FILTER, O_CRYSTAL, O_SENSOR, O_PORTAL, O_BOX, O_LIFT };
 
 typedef struct {
@@ -66,7 +67,8 @@ typedef struct {
     int has_start2, sx2, sz2; /* player 2's start cell (start2 line) */
     char face2;
     int has_stand2, stand2_x, stand2_z;   /* for the solver: a second person (second stand line) */
-    char note[512];           /* description comment lines at the top of the file ('#' included, '\n' after each); the editor writes them back */
+    /* description comment lines at the top of the file ('#' included, '\n' after each); the editor writes them back */
+    char note[512];
 } Level;
 
 extern const char *KIND_NAME[];          /* object names, indexed by O_* */

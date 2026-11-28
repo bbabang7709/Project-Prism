@@ -66,7 +66,8 @@ static const float BODY_COL[2][2][3] = {
     { { 0.26f, 0.22f, 0.36f }, { 0.85f, 0.42f, 0.17f } },
     { { 0.18f, 0.34f, 0.30f }, { 0.95f, 0.78f, 0.30f } },
 };
-static const float GUIDE_COL[2][3] = { { 0.55f, 1.00f, 1.05f }, { 0.95f, 1.05f, 1.10f } };   /* hint guide: pale glowing cyan */
+/* hint guide: pale glowing cyan */
+static const float GUIDE_COL[2][3] = { { 0.55f, 1.00f, 1.05f }, { 0.95f, 1.05f, 1.10f } };
 
 /* ---------- screen ray tracing ---------- */
 
@@ -88,7 +89,10 @@ static inline float sd_box(float x, float y, float z, float hx, float hy, float 
 /* object shapes in coordinates (x, y, z) from the cell centre at floor level; material number in mat.
  * Readable from above: every object sits on a round base (a colour ring by kind on top),
  * and mirror panels are thick with a bright top, so from above a mirror's direction shows as a bright bar */
-enum { M_BASE, M_SILVER, M_FRAME, M_GLASSY, M_PRISM, M_FILTER, M_BODY, M_NOZZLE, M_GEM, M_EYE, M_RING, M_CORE, M_CRATE, M_LIFT };
+enum {
+    M_BASE, M_SILVER, M_FRAME, M_GLASSY, M_PRISM, M_FILTER, M_BODY,
+    M_NOZZLE, M_GEM, M_EYE, M_RING, M_CORE, M_CRATE, M_LIFT,
+};
 
 #define BASE_R 0.42f                    /* base radius */
 #define BASE_H 0.10f                    /* base height */
@@ -119,12 +123,18 @@ static float obj_sdf(const Obj *o, float x, float y, float z, int *mat)
         break;
     }
     case O_FILTER:
-        /* coloured glass box: filters light from any direction (same shape as in optics). Corner posts and top/bottom bands are the frame */
+        /* coloured glass box: filters light from any direction (same shape as in optics).
+         * Corner posts and the top and bottom bands are the frame */
         e = sd_box(x, y - 0.50f, z, 0.28f, 0.32f, 0.28f);
-        if (e < d) { d = e; *mat = ((fabsf(x) > 0.23f && fabsf(z) > 0.23f) || fabsf(y - 0.50f) > 0.27f) ? M_FRAME : M_FILTER; }
+        if (e < d) {
+            int corner_post = fabsf(x) > 0.23f && fabsf(z) > 0.23f, band = fabsf(y - 0.50f) > 0.27f;
+            d = e;
+            *mat = corner_post || band ? M_FRAME : M_FILTER;
+        }
         break;
     case O_EMIT:
-        if (o->rot) {                                     /* emitter not facing east: turn it toward where it shoots (45 degree steps) */
+        /* emitter not facing east: turn it toward where it shoots (45 degree steps) */
+        if (o->rot) {
             float a = (float)o->rot * PI / 4, c = cosf(a), s = sinf(a), u = x * c + z * s, w = -x * s + z * c;
             x = u; z = w;
         }
@@ -137,14 +147,18 @@ static float obj_sdf(const Obj *o, float x, float y, float z, int *mat)
         e = (fabsf(x) + fabsf(y - 0.60f) * 0.7f + fabsf(z) - 0.38f) * 0.57f;
         if (e < d) { d = e; *mat = M_GEM; }
         break;
-    case O_SENSOR:                                        /* sensor: a round lens on a short post (covers the beam height) */
+    /* sensor: a round lens on a short post (covers the beam height) */
+    case O_SENSOR:
         e = fmaxf(sqrtf(x * x + z * z) - 0.17f, fabsf(y - 0.23f) - 0.13f);
         if (e < d) { d = e; *mat = M_BODY; }
         e = sqrtf(x * x + (y - 0.50f) * (y - 0.50f) + z * z) - 0.19f;
         if (e < d) { d = e; *mat = M_EYE; }
         break;
-    case O_PORTAL: {                                      /* portal: a horizontal ring, a slowly turning vertical ring and a glowing core */
-        float yy = y - 0.55f, a = (float)g_fr.frame * 0.06f, c = cosf(a), s = sinf(a), u = x * c + z * s, w = -x * s + z * c;
+    /* portal: a horizontal ring, a slowly turning vertical ring and a glowing core */
+    case O_PORTAL: {
+        float yy = y - 0.55f;
+        float a = (float)g_fr.frame * 0.06f, c = cosf(a), s = sinf(a);   /* the vertical ring turns with time */
+        float u = x * c + z * s, w = -x * s + z * c;
         float q = sqrtf(x * x + z * z) - 0.27f;
         e = sqrtf(q * q + yy * yy) - 0.045f;
         if (e < d) { d = e; *mat = M_RING; }
@@ -157,7 +171,8 @@ static float obj_sdf(const Obj *o, float x, float y, float z, int *mat)
         if (e < d) { d = e; *mat = M_FRAME; }
         break;
     }
-    case O_LIFT: {                                        /* light lift: a glass tube spanning both beam heights, a ring at each */
+    /* light lift: a glass tube spanning both beam heights, a ring at each */
+    case O_LIFT: {
         float r = sqrtf(x * x + z * z), q = r - 0.19f, y1 = y - (BEAM_Y - 1), y2 = y - (BEAM_Y - 1 + LAYER_DY);
         e = fmaxf(r - 0.14f, fabsf(y - 1.05f) - 0.64f);
         if (e < d) { d = e; *mat = M_LIFT; }
@@ -167,7 +182,8 @@ static float obj_sdf(const Obj *o, float x, float y, float z, int *mat)
         if (e < d) { d = e; *mat = M_FRAME; }
         break;
     }
-    case O_BOX:                                           /* box: a wooden crate with copper bands on the edges (same size as BOX_HALF in optics) */
+    /* box: a wooden crate with copper bands on the edges (same size as BOX_HALF in optics) */
+    case O_BOX:
         e = sd_box(x, y - 0.42f, z, 0.30f, 0.32f, 0.30f);
         if (e < d) {
             d = e;
@@ -223,7 +239,8 @@ static void surface_light(float px, float py, float pz, float nx, float ny, floa
  * A thin line on the floor right under each beam shows the cells it really crosses */
 static void floor_trace(float px, float pz, float fw, float *lr, float *lg, float *lb)
 {
-    float w = fmaxf(0.05f, 0.6f * fw), lim = 9 * w * w, kw = 0.05f / w;   /* never thinner than a pixel; fainter as it widens */
+    /* never thinner than a pixel; fainter as it widens */
+    float w = fmaxf(0.05f, 0.6f * fw), lim = 9 * w * w, kw = 0.05f / w;
     for (int i = 0; i < s_nseg; i++) {
         const Seg *s = &s_seg[i];
         float ex = s->x1 - s->x0, ez = s->z1 - s->z0, l2 = ex * ex + ez * ez;
@@ -284,23 +301,62 @@ static float floor_occlusion(float hx, float hz, int x, int z)
     return fminf(occ, 1);
 }
 
-/* intersection of a screen ray with one player body (cylinder + head sphere), same math as the original */
-static float player_hit(const Body *pb, float ox, float oy, float oz, float dx, float dy, float dz, float *nx, float *ny, float *nz, int *head)
+#define BODY_R 0.2f                     /* drawn body: a cylinder from the floor top (y 1) to y 2 */
+#define BODY_TOP 2.0f
+#define HEAD_R 0.17f                    /* and a head sphere above it */
+#define HEAD_Y 2.17f
+
+static void set_normal(float *nx, float *ny, float *nz, float x, float y, float z)
 {
-    float best = 1e9f, fx = ox - pb->x, fz = oz - pb->z;
-    float a = dx * dx + dz * dz, b = fx * dx + fz * dz, c = fx * fx + fz * fz - 0.2f * 0.2f, disc = b * b - a * c;
+    *nx = x;
+    *ny = y;
+    *nz = z;
+}
+
+/*
+ * Where a screen ray from (ox, oy, oz) in direction (dx, dy, dz) first hits a player body:
+ * the side of the cylinder, its flat top, or the head. Returns the distance (1e9: misses) and sets
+ * the surface normal and whether it hit the head.
+ */
+static float player_hit(const Body *pb, float ox, float oy, float oz, float dx, float dy, float dz,
+                        float *nx, float *ny, float *nz, int *head)
+{
+    float best = 1e9f;
+    float fx = ox - pb->x, fz = oz - pb->z;              /* ray origin relative to the body's axis */
+
+    float a = dx * dx + dz * dz;                          /* side: solve |(f + d t) in xz| = BODY_R */
+    float b = fx * dx + fz * dz;
+    float c = fx * fx + fz * fz - BODY_R * BODY_R;
+    float disc = b * b - a * c;
     if (a > 1e-8f && disc > 0) {
         float t = (-b - sqrtf(disc)) / a, y = oy + dy * t;
-        if (t > 0 && y >= 1.0f && y <= 2.0f) { best = t; *nx = (fx + dx * t) / 0.2f; *ny = 0; *nz = (fz + dz * t) / 0.2f; *head = 0; }
+        if (t > 0 && y >= 1.0f && y <= BODY_TOP) {
+            best = t;
+            set_normal(nx, ny, nz, (fx + dx * t) / BODY_R, 0, (fz + dz * t) / BODY_R);
+            *head = 0;
+        }
     }
-    if (dy < 0) {
-        float t = (2.0f - oy) / dy, qx = fx + dx * t, qz = fz + dz * t;
-        if (t > 0 && t < best && qx * qx + qz * qz < 0.04f) { best = t; *nx = 0; *ny = 1; *nz = 0; *head = 0; }
+
+    if (dy < 0) {                                         /* the flat top, seen from above */
+        float t = (BODY_TOP - oy) / dy, qx = fx + dx * t, qz = fz + dz * t;
+        if (t > 0 && t < best && qx * qx + qz * qz < BODY_R * BODY_R) {
+            best = t;
+            set_normal(nx, ny, nz, 0, 1, 0);
+            *head = 0;
+        }
     }
-    float hx = fx, hy = oy - 2.17f, hz = fz, B = hx * dx + hy * dy + hz * dz, C = hx * hx + hy * hy + hz * hz - 0.17f * 0.17f, D = B * B - C;
-    if (D > 0) {
-        float t = -B - sqrtf(D);
-        if (t > 0 && t < best) { best = t; *nx = (hx + dx * t) / 0.17f; *ny = (hy + dy * t) / 0.17f; *nz = (hz + dz * t) / 0.17f; *head = 1; }
+
+    float hx = fx, hy = oy - HEAD_Y, hz = fz;             /* head: a sphere */
+    float hb = hx * dx + hy * dy + hz * dz;
+    float hc = hx * hx + hy * hy + hz * hz - HEAD_R * HEAD_R;
+    float hdisc = hb * hb - hc;
+    if (hdisc > 0) {
+        float t = -hb - sqrtf(hdisc);
+        if (t > 0 && t < best) {
+            best = t;
+            set_normal(nx, ny, nz, (hx + dx * t) / HEAD_R, (hy + dy * t) / HEAD_R, (hz + dz * t) / HEAD_R);
+            *head = 1;
+        }
     }
     return best;
 }
@@ -313,7 +369,8 @@ static int near_wall(const Frame *F, int x, int z)
 }
 
 /* closest distance between a screen ray and a beam segment; *tc gets the distance along the ray to that point */
-static float ray_seg_dist(float ox, float oy, float oz, float dx, float dy, float dz, float tmax, const Seg *s, float *tc)
+static float ray_seg_dist(float ox, float oy, float oz, float dx, float dy, float dz, float tmax,
+                          const Seg *s, float *tc)
 {
     float ax = s->x0, ay = BEAM_Y, az = s->z0, ex = s->x1 - s->x0, ez = s->z1 - s->z0;
     float rx = ox - ax, ry = oy - ay, rz = oz - az;
@@ -392,10 +449,14 @@ static void shade_body(const Ray *r, const BodyHit *b, Acc *acc)
 {
     float hx = r->ox + r->dx * b->t, hy = r->oy + r->dy * b->t, hz = r->oz + r->dz * b->t, lr, lg, lb;
     surface_light(hx + b->nx * 0.02f, hy + b->ny * 0.02f, hz + b->nz * 0.02f, b->nx, b->ny, b->nz, &lr, &lg, &lb);
-    if (b->who == BODY_GUIDE) {                           /* the hint guide glows on its own, brighter toward the silhouette */
+    /* the hint guide glows on its own, brighter toward the silhouette */
+    if (b->who == BODY_GUIDE) {
         const float *col = GUIDE_COL[b->head];
         float rim = 1 - fabsf(b->nx * r->dx + b->ny * r->dy + b->nz * r->dz);
-        layer(acc, col[0] * lr * 150 + 50 + 120 * rim, col[1] * lg * 150 + 120 + 110 * rim, col[2] * lb * 150 + 130 + 110 * rim, 1);
+        float r = col[0] * lr * 150 + 50 + 120 * rim;
+        float g = col[1] * lg * 150 + 120 + 110 * rim;
+        float bl = col[2] * lb * 150 + 130 + 110 * rim;
+        layer(acc, r, g, bl, 1);
     } else {
         const float *col = BODY_COL[b->who & 1][b->head];
         layer(acc, col[0] * lr * 255, col[1] * lg * 255, col[2] * lb * 255, 1);
@@ -495,7 +556,10 @@ static Face block_face(const Frame *F, const Ray *r, const Walk *w)
 }
 
 static inline Rgb rgb(float r, float g, float b) { return (Rgb){ r, g, b }; }
-static inline Rgb rgb_mix(Rgb a, Rgb b, float k) { return rgb(mixf(a.r, b.r, k), mixf(a.g, b.g, k), mixf(a.b, b.b, k)); }
+static inline Rgb rgb_mix(Rgb a, Rgb b, float k)
+{
+    return rgb(mixf(a.r, b.r, k), mixf(a.g, b.g, k), mixf(a.b, b.b, k));
+}
 static inline Rgb rgb_scale(Rgb a, float k) { return rgb(a.r * k, a.g * k, a.b * k); }
 
 /* floor tiles: a checkerboard with thin border lines */
@@ -527,7 +591,8 @@ static Rgb plate_colour(int b, int link, const Face *f)
 /* gate: vertical bars with a band across the middle, in the link colour if it has one */
 static Rgb gate_colour(int link, const Face *f)
 {
-    Rgb c = link ? rgb(CHAN_COL[link][0] * 0.6f, CHAN_COL[link][1] * 0.6f, CHAN_COL[link][2] * 0.6f) : rgb(0.34f, 0.50f, 0.66f);
+    const float *lc = CHAN_COL[link];
+    Rgb c = link ? rgb(lc[0] * 0.6f, lc[1] * 0.6f, lc[2] * 0.6f) : rgb(0.34f, 0.50f, 0.66f);
     if (f->ny != 0) return c;                             /* top and bottom: plain */
     float s = fmodf(f->u * 4 + 0.25f, 1);
     float bar = band(fminf(fabsf(s - 0.25f), fminf(fabsf(s - 1.25f), fabsf(s + 0.75f))) / 4, -0.0625f, 0.0625f, f->fws);
@@ -582,7 +647,8 @@ static uint16_t shade_block(const Frame *F, const Ray *r, const Walk *w, int b, 
     Face f = block_face(F, r, w);
     Rgb c = block_colour(b, w, &f);
     int top = f.axis == 1 && f.ny > 0;
-    if (w->y == 0 && top) c = rgb_scale(c, 1 - 0.5f * floor_occlusion(f.hx, f.hz, w->x, w->z));   /* ambient occlusion */
+    /* ambient occlusion */
+    if (w->y == 0 && top) c = rgb_scale(c, 1 - 0.5f * floor_occlusion(f.hx, f.hz, w->x, w->z));
 
     /* yellow rim on the marked cell (game: place here, editor: cursor): floors from either side, other blocks on top */
     float rim = 0;
@@ -635,7 +701,8 @@ static Rgb kind_ring_colour(const Obj *o)
     case O_SPLIT: return rgb(0.35f, 0.90f, 1.0f);
     case O_PRISM: return rgb(1.0f, 1.0f, 1.0f);
     case O_EMIT: return rgb(1.0f, 0.82f, 0.35f);
-    default: {                                            /* filters, crystals: their own colour (unlit crystals paler) */
+    /* filters, crystals: their own colour (unlit crystals paler) */
+    default: {
         float k = (o->kind == O_CRYSTAL || o->kind == O_SENSOR) && !o->lit ? 0.55f : 1.0f;
         return rgb(o->col[0] * k + 0.08f, o->col[1] * k + 0.08f, o->col[2] * k + 0.08f);
     }
@@ -645,7 +712,8 @@ static Rgb kind_ring_colour(const Obj *o)
 /* the base every object stands on: copper when it can be moved; a glowing ring by kind on its top face */
 static Material base_material(const Frame *F, const Obj *o, float px, float pz, float ny, float t)
 {
-    Material m = { o->movable ? rgb(0.58f, 0.38f, 0.22f) : rgb(0.24f, 0.25f, 0.30f), rgb(0, 0, 0), o->movable ? 0.3f : 0 };
+    Material m = { rgb(0.24f, 0.25f, 0.30f), rgb(0, 0, 0), 0 };
+    if (o->movable) m = (Material){ rgb(0.58f, 0.38f, 0.22f), rgb(0, 0, 0), 0.3f };
     if (ny > 0.7f) {
         float c = band(sqrtf(px * px + pz * pz), 0.30f, 0.40f, t * F->pix);
         Rgb q = kind_ring_colour(o);
@@ -674,7 +742,8 @@ static Material object_material(const Frame *F, const Obj *o, int mat, int x, in
         break;
     case M_PRISM: {                                       /* the hue turns around the prism */
         float a = atan2f(nz, nx);
-        m = (Material){ rgb(0.78f + 0.22f * cosf(a), 0.78f + 0.22f * cosf(a + 2.1f), 0.82f + 0.18f * cosf(a + 4.2f)), rgb(40, 40, 40), 0.8f };
+        Rgb hue = rgb(0.78f + 0.22f * cosf(a), 0.78f + 0.22f * cosf(a + 2.1f), 0.82f + 0.18f * cosf(a + 4.2f));
+        m = (Material){ hue, rgb(40, 40, 40), 0.8f };
         break;
     }
     case M_FILTER:
@@ -695,7 +764,8 @@ static Material object_material(const Frame *F, const Obj *o, int mat, int x, in
         m.spec = 0.6f;
         break;
     }
-    case M_EYE:                                           /* sensor lens: dark glass when off, bright in its link colour when lit */
+    /* sensor lens: dark glass when off, bright in its link colour when lit */
+    case M_EYE:
         if (o->lit) {
             m.albedo = rgb(o->col[0] * 0.6f + 0.3f, o->col[1] * 0.6f + 0.3f, o->col[2] * 0.6f + 0.3f);
             m.glow = rgb(o->col[0] * 235, o->col[1] * 235, o->col[2] * 235);
@@ -713,7 +783,8 @@ static Material object_material(const Frame *F, const Obj *o, int mat, int x, in
         m = (Material){ rgb(0, 0, 0), rgb(235 * fl, 175 * fl, 255 * fl), 0 };
         break;
     }
-    case M_LIFT:                                          /* glass tube; its core glows with the light passing through */
+    /* glass tube; its core glows with the light passing through */
+    case M_LIFT:
         m.albedo = rgb(0.30f, 0.48f, 0.58f);
         m.glow = rgb(18 + 210 * fminf(o->got[0], 1), 28 + 210 * fminf(o->got[1], 1), 34 + 210 * fminf(o->got[2], 1));
         m.spec = 0.7f;
@@ -774,7 +845,9 @@ static int shade_object(const Frame *F, const Ray *r, const Obj *o, const Walk *
         lg = fminf(0.5f * lg + 0.5f * mean, 1.15f);
         lb = fminf(0.5f * lb + 0.5f * mean, 1.15f);
     }
-    float cr = m.albedo.r * lr * 255 + m.glow.r, cg = m.albedo.g * lg * 255 + m.glow.g, cb = m.albedo.b * lb * 255 + m.glow.b;
+    float cr = m.albedo.r * lr * 255 + m.glow.r;
+    float cg = m.albedo.g * lg * 255 + m.glow.g;
+    float cb = m.albedo.b * lb * 255 + m.glow.b;
     if (m.spec > 0) {                                     /* specular highlight from the light above */
         float hx = 0.35f - r->dx, hy = 0.85f - r->dy, hz = 0.4f - r->dz, hl = sqrtf(hx * hx + hy * hy + hz * hz);
         float s = powf(fmaxf(0, (nx * hx + ny * hy + nz * hz) / hl), 24) * 200 * m.spec;
@@ -897,7 +970,10 @@ static uint32_t trace_at(const Frame *F, float fi, float fj)
     float aspect = F->aspect;
     float sy = (1 - 2 * fj / (float)F->H) * F->tanh * aspect, sx = (2 * fi / (float)F->W - 1) * F->tanh, zd;
     uint16_t id;
-    return trace(F, F->fx + F->rx * sx + F->ux * sy, F->fy + F->ry * sx + F->uy * sy, F->fz + F->rz * sx + F->uz * sy, &zd, &id);
+    float dx = F->fx + F->rx * sx + F->ux * sy;
+    float dy = F->fy + F->ry * sx + F->uy * sy;
+    float dz = F->fz + F->rz * sx + F->uz * sy;
+    return trace(F, dx, dy, dz, &zd, &id);
 }
 
 /* edge pixel: object number differs from a neighbour, or depth differs a lot */
@@ -934,7 +1010,8 @@ void raycast_aa_rows(int first, int step)
             row[i] = (r / 4) << 16 | (g / 4) << 8 | b / 4;
             any = 1;
         }
-        if (any) memcpy(g_pix[j], row, sizeof row[0] * (size_t)F->W);   /* leave g_id and g_depth alone: other threads read them */
+        /* leave g_id and g_depth alone: other threads read them */
+        if (any) memcpy(g_pix[j], row, sizeof row[0] * (size_t)F->W);
     }
 }
 
@@ -953,7 +1030,12 @@ static void icon_material(const Obj *o, int mat, float ny, float *r, float *g, f
     case M_FILTER: *r = o->col[0] * 0.8f; *g = o->col[1] * 0.8f; *b = o->col[2] * 0.9f; *e = 60; break;
     case M_CRATE: *r = 0.62f; *g = 0.42f; *b = 0.24f; break;
     case M_LIFT: *r = 0.30f; *g = 0.48f; *b = 0.58f; *e = 40; break;
-    case M_GEM: *r = o->col[0] * 0.6f + 0.1f; *g = o->col[1] * 0.6f + 0.1f; *b = o->col[2] * 0.6f + 0.1f; *e = 60; break;
+    case M_GEM:
+        *r = o->col[0] * 0.6f + 0.1f;
+        *g = o->col[1] * 0.6f + 0.1f;
+        *b = o->col[2] * 0.6f + 0.1f;
+        *e = 60;
+        break;
     default: *r = 0.35f; *g = 0.36f; *b = 0.42f; break;
     }
 }
@@ -975,11 +1057,13 @@ void raycast_icon(int obj, int x0, int y0, int w, int h, float paspect, float ya
     float lx = 0.38f, ly = 0.80f, lz = 0.46f;
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++) {
-            float sx = (2 * ((float)i + 0.5f) / (float)w - 1) * tanh, sy = (1 - 2 * ((float)j + 0.5f) / (float)h) * tanh * aspect;
+            float sx = (2 * ((float)i + 0.5f) / (float)w - 1) * tanh;
+            float sy = (1 - 2 * ((float)j + 0.5f) / (float)h) * tanh * aspect;
             float dx = fx + rx * sx + ux * sy, dy = fy + uy * sy, dz = fz + rz * sx + uz * sy;
             float il = 1 / sqrtf(dx * dx + dy * dy + dz * dz);
             dx *= il; dy *= il; dz *= il;
-            float bgk = (float)j / (float)h;                         /* background: the panel colour, a little lighter at the bottom */
+            /* background: the panel colour, a little lighter at the bottom */
+            float bgk = (float)j / (float)h;
             uint32_t col = pack(22 + 8 * bgk, 26 + 8 * bgk, 33 + 10 * bgk);
             float t = 0.3f;
             int mat = 0, hit = 0;
@@ -1001,8 +1085,11 @@ void raycast_icon(int obj, int x0, int y0, int w, int h, float paspect, float ya
                 float diff = fmaxf(0, nx * lx + ny * ly + nz * lz), lit = 0.35f + 0.75f * diff;
                 float hx = lx - dx, hy = ly - dy, hz = lz - dz, hl = sqrtf(hx * hx + hy * hy + hz * hz);
                 float spec = powf(fmaxf(0, (nx * hx + ny * hy + nz * hz) / hl), 20) * 120;
-                float rim = powf(1 - fabsf(nx * dx + ny * dy + nz * dz), 3) * 40;   /* soft edge light so it stands out */
-                col = pack(ar * lit * 255 + em + spec + rim, ag * lit * 255 + em + spec + rim, ab * lit * 255 + em + spec + rim);
+                /* soft edge light so it stands out */
+                float rim = powf(1 - fabsf(nx * dx + ny * dy + nz * dz), 3) * 40;
+                float extra = em + spec + rim;
+                col = pack(ar * lit * 255 + extra, ag * lit * 255 + extra, ab * lit * 255 + extra);
+
             }
             g_pix[y0 + j][x0 + i] = col;
         }

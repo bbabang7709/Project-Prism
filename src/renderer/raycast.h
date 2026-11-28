@@ -20,9 +20,11 @@ typedef struct {
     float ox, oy, oz, fx, fy, fz, rx, ry, rz, ux, uy, uz, tanh;
     float nearx, nearz;       /* direction toward the camera (cutting away the near walls) */
     int W, H, frame, fp, tx, tz;
-    float pix;                /* size of one pixel at distance 1; at distance t it is t * pix (line widths follow the pixel size) */
+    /* size of one pixel at distance 1; at distance t it is t * pix (line widths follow the pixel size) */
+    float pix;
     float aspect;             /* screen height/width ratio = H / W x pixel height/width ratio */
-    float pixl;               /* pixel size for beam width: the larger of width and height (so beams stay solid on tall pixels) */
+    /* pixel size for beam width: the larger of width and height (so beams stay solid on tall pixels) */
+    float pixl;
 } Frame;
 
 /* copy this frame's beam segments and the player bodies to draw.

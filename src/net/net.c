@@ -33,7 +33,8 @@ typedef struct {
     int64_t since;                        /* time of connecting (ms) */
 } Conn;
 
-#define HELLO_WAIT_MS 5000                /* host: drop a connection that sends no HELLO within this time (no slot squatting) */
+/* host: drop a connection that sends no HELLO within this time (no slot squatting) */
+#define HELLO_WAIT_MS 5000
 
 static int s_mode = NET_OFF;
 static int s_listen = -1, s_port;
@@ -220,7 +221,8 @@ static void apply_state(Rd *r)
         p->on = (int)get8(r);
         float yw, pt;
         p->x = getf(r); p->z = getf(r); yw = getf(r); pt = getf(r); p->y = getf(r);
-        if (!(i == g_me && g_look_local)) { p->yaw = yw; p->pitch = pt; }   /* while my mouse sets my view, ignore the view the host sends back */
+        /* while my mouse sets my view, ignore the view the host sends back */
+        if (!(i == g_me && g_look_local)) { p->yaw = yw; p->pitch = pt; }
         p->carry = (signed char)get8(r);
         p->tobj = (signed char)get8(r);
         p->tx = (signed char)get8(r);
@@ -310,7 +312,8 @@ static void dispatch(int type, Rd *r)
             }
             g_pl[1].keys = keys;
             g_pl[1].fp = fp != 0;
-            g_pl[1].walk_yaw = finite_f(walk) ? fmodf(walk, 2 * PI) : 0;   /* NaN or infinity would corrupt the joiner's position */
+            /* NaN or infinity would corrupt the joiner's position */
+            g_pl[1].walk_yaw = finite_f(walk) ? fmodf(walk, 2 * PI) : 0;
         } else if (type == M_ACTION) {
             int act = (int)get8(r);
             if (!r->bad) game_action(1, act);

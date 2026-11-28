@@ -76,7 +76,8 @@ static void guide_start(const Player *me)
         }
         s_guide.n = len;
         s_guide.x = me->x; s_guide.z = me->z;
-    } else {                                              /* unreachable (the other half of a split room): appear next to it */
+    } else {
+        /* unreachable (the other half of a split room): appear next to it */
         for (int z = s_guide.tz - 1; z <= s_guide.tz + 1 && gx < 0; z++)
             for (int x = s_guide.tx - 1; x <= s_guide.tx + 1 && gx < 0; x++)
                 if (guide_goal(x, z)) { gx = x; gz = z; }
@@ -114,6 +115,7 @@ void guide_tick(float dt)
 int guide_body(Body *b)
 {
     if (!s_guide.on) return 0;
-    *b = (Body){ s_guide.x, s_guide.z, BODY_GUIDE, 0.15f + 0.07f * sinf(s_guide.bob * 4) };   /* floats and bobs a little */
+    /* floats and bobs a little */
+    *b = (Body){ s_guide.x, s_guide.z, BODY_GUIDE, 0.15f + 0.07f * sinf(s_guide.bob * 4) };
     return 1;
 }

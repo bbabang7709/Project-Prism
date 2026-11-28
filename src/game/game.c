@@ -296,7 +296,8 @@ void game_find_target(int p)
             else if (tmy < tmz) { t = tmy; y += sy; tmy += tdy; axis = 1; }
             else { t = tmz; z += sz; tmz += tdz; axis = 2; }
             if (t > 4.5f || x < 0 || z < 0 || x >= ROOM_W || z >= ROOM_D || y < 0) return;
-            if (in_hatch && axis != 1) return;            /* objects and floor beyond a hatch (the other room) cannot be aimed at */
+            /* objects and floor beyond a hatch (the other room) cannot be aimed at */
+            if (in_hatch && axis != 1) return;
             if (y >= ROOM_H) continue;
             if (y == 1 && g_objat[z][x]) { pl->tobj = g_objat[z][x] - 1; return; }
             int b = g_blk[y][z][x];
@@ -419,7 +420,8 @@ void game_leave(int p)
 {
     Player *pl = &g_pl[p];
     if (!pl->on) return;
-    if (pl->carry >= 0) {                                 /* put what they carried on the floor under them or an empty cell around */
+    /* put what they carried on the floor under them or an empty cell around */
+    if (pl->carry >= 0) {
         int px = (int)floorf(pl->x), pz = (int)floorf(pl->z);
         for (int k = 0; k < 9; k++) {
             int x = px + k % 3 - 1, z = pz + k / 3 - 1;
@@ -469,7 +471,8 @@ unsigned game_local_keys(void)
     unsigned k = (input_held('W') ? K_W : 0) | (input_held('A') ? K_A : 0) | (input_held('S') ? K_S : 0) | (input_held('D') ? K_D : 0) |
            (input_held(VK_LEFT) ? K_LEFT : 0) | (input_held(VK_RIGHT) ? K_RIGHT : 0) |
            (input_held(VK_UP) ? K_UP : 0) | (input_held(VK_DOWN) ? K_DOWN : 0) | (input_held(VK_SHIFT) ? K_RUN : 0);
-    if (bridge_connected()) {                              /* the real key state the helper reads (counts only while the game window is in front) */
+    /* the real key state the helper reads (counts only while the game window is in front) */
+    if (bridge_connected()) {
         uint32_t b = bridge_keys();
         k |= (b & KB_W ? K_W : 0) | (b & KB_A ? K_A : 0) | (b & KB_S ? K_S : 0) | (b & KB_D ? K_D : 0) |
              (b & KB_LEFT ? K_LEFT : 0) | (b & KB_RIGHT ? K_RIGHT : 0) | (b & KB_UP ? K_UP : 0) | (b & KB_DOWN ? K_DOWN : 0) |

@@ -10,7 +10,8 @@
 
 #define SOLVE_MAX_MIRRORS 8             /* game_solve turns at most this many mirrors (8^8 settings) */
 
-void game_solve_setup(void);            /* before solving, apply the level's stand (someone standing) and move (objects moved) lines */
+/* before solving, apply the level's stand (someone standing) and move (objects moved) lines */
+void game_solve_setup(void);
 int game_solve(void);                   /* try every mirror angle; 1 if the room is solved (it is left in that state) */
 void solve_hint(int p);                 /* tell player p one next step, and mark the object and the cell (ACT_HINT) */
 

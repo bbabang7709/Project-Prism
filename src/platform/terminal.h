@@ -18,12 +18,14 @@ extern VCell g_back[MAX_H][MAX_W];       /* cells to draw this frame */
 extern int g_cols, g_rows;                /* current window size (clipped to MAX_W, MAX_H) */
 extern volatile sig_atomic_t g_quit, g_resize;
 
-int term_setup(void);                     /* raw mode, alternate screen, mouse and win32 input modes. -1: not a terminal */
+/* raw mode, alternate screen, mouse and win32 input modes. -1: not a terminal */
+int term_setup(void);
 void term_restore(void);
 void term_install_signals(void);          /* SIGINT/TERM/HUP → g_quit, SIGWINCH → g_resize */
 void term_get_size(void);                 /* read the window size; the next output redraws everything */
 void term_present(void);                  /* send g_back to the screen (changed cells only) */
-void term_stats(int *bytes, int *changed, int *cells);   /* last term_present: bytes written, cells sent, cells on screen */
+/* last term_present: bytes written, cells sent, cells on screen */
+void term_stats(int *bytes, int *changed, int *cells);
 
 /* write text from cell (x, y); returns the width written (cells) */
 int term_text(int x, int y, uint32_t fg, uint32_t bg, const char *fmt, ...)

@@ -183,7 +183,8 @@ enum { GO_ON, STOP };
 static int meet_device(Beam *b, Obj *o)
 {
     float ccx = (float)b->cx + 0.5f, ccz = (float)b->cz + 0.5f;
-    if (o->kind == O_BOX) {                               /* box: stops at the first point of its square outline (slab method) */
+    /* box: stops at the first point of its square outline (slab method) */
+    if (o->kind == O_BOX) {
         float lo = 0, hi = 1e30f, p[2] = { b->x, b->z }, d[2] = { b->dx, b->dz }, c[2] = { ccx, ccz };
         for (int k = 0; k < 2; k++) {
             if (fabsf(d[k]) < 1e-6f) {

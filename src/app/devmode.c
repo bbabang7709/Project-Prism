@@ -66,7 +66,8 @@ static void shot_terminal(const Options *o)
     renderer_draw(&view, W, H, 0);
     hud_blit(256);
 
-    int cell_w = PIX_W / g_cols;                          /* pixels per cell in the image: even, at most 8, fits PIX_H */
+    /* pixels per cell in the image: even, at most 8, fits PIX_H */
+    int cell_w = PIX_W / g_cols;
     if (cell_w > 8) cell_w = 8;
     cell_w &= ~1;
     while (cell_w > 2 && cell_w * 2 * g_rows > PIX_H) cell_w -= 2;

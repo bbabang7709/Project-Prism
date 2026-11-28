@@ -154,7 +154,8 @@ void bridge_send(char c)
     pthread_mutex_lock(&g_mu);
     if (g_client >= 0) {
         ssize_t n = send(g_client, &c, 1, MSG_NOSIGNAL | MSG_DONTWAIT);   /* non-blocking: never stalls the game */
-        (void)n;                                                          /* a lost control byte is re-sent on the next change */
+        /* a lost control byte is re-sent on the next change */
+        (void)n;
     }
     pthread_mutex_unlock(&g_mu);
 }

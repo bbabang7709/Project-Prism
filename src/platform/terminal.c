@@ -50,7 +50,8 @@ static inline void sgr_rgb(int bg, uint32_t c)
     put_u8(c & 255); *g_op++ = 'm';
 }
 
-static int g_stat_bytes, g_stat_changed, g_stat_cells;   /* last term_present: bytes written, cells sent, cells on screen */
+/* last term_present: bytes written, cells sent, cells on screen */
+static int g_stat_bytes, g_stat_changed, g_stat_cells;
 
 void term_stats(int *bytes, int *changed, int *cells)
 {
