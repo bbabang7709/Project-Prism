@@ -6,6 +6,7 @@
 #include <string.h>
 #include "game/game.h"
 #include "game/hud.h"
+#include "game/ui.h"
 #include "optics/optics.h"
 #include "platform/input.h"
 #include "platform/terminal.h"
@@ -315,12 +316,7 @@ void editor_text(int ch)
 
 void editor_draw(int frame)
 {
-    if (g_cols < 80 || g_rows < 24) {
-        for (int r = 0; r < g_rows; r++) term_bar(r, 0x101010);
-        term_text(1, 1, 0xFFD060, 0x101010, "창이 작아요: 80x24 이상 (지금 %dx%d)", g_cols, g_rows);
-        term_present();
-        return;
-    }
+    if (g_cols < 80 || g_rows < 24) { ui_too_small(); term_present(); return; }
     cam_yaw += (cam_yaw_target - cam_yaw) * 0.25f;
     int W, H;
     View v;
@@ -338,17 +334,18 @@ void editor_draw(int frame)
     hud_blit(256);
 
     int total, lit = optics_count_lit(&total);
-    term_bar(0, 0x2A1E12);
-    int x = term_text(1, 0, 0xFFD27A, 0x2A1E12, " 방 만들기 ") + 2;
-    x += term_text(x, 0, 0xF0E6D8, 0x2A1E12, "%s%s", s_lv.name, s_dirty ? " *" : "");
-    x += term_text(x, 0, 0xB8A890, 0x2A1E12, "  |  %s/%s  |  수정 %d/%d %s", g_level_dir, s_file, lit, total, g_solved ? "(풀린 상태)" : "");
+    /* top: what is being edited; second row: tools previous < [current] > next, and what is in the cursor cell */
+    ui_shade(0, 0, g_cols, 2, 225);
+    int x = 2 + ui_text(2, 0, UI_ACCENT, UI_CLEAR, "방 만들기") + 3;
+    x += ui_text(x, 0, UI_TEXT, UI_CLEAR, "%s", s_lv.name);
+    if (s_dirty) x += ui_text(x, 0, UI_GOLD, UI_CLEAR, " ●");
+    x += ui_text(x, 0, UI_FAINT, UI_CLEAR, "   %s/%s", g_level_dir, s_file);
+    ui_text(x + 3, 0, g_solved ? UI_OK : UI_DIM, UI_CLEAR, "수정 %d/%d%s", lit, total, g_solved ? " · 풀린 상태" : "");
 
-    /* tool bar: previous < [current] > next, and what is in the cursor cell */
-    term_bar(1, 0x161822);
     int p = (s_tool + NTOOL - 1) % NTOOL, n = (s_tool + 1) % NTOOL;
-    x = term_text(1, 1, 0x9AA0B0, 0x161822, " 도구  %s ◀ ", TOOLS[p].name);
-    x += term_text(1 + x, 1, 0x101010, 0xFFD27A, " %s ", TOOLS[s_tool].name);
-    term_text(1 + x, 1, 0x9AA0B0, 0x161822, " ▶ %s", TOOLS[n].name);
+    x = 2 + ui_text(2, 1, UI_FAINT, UI_CLEAR, "도구   %s ◀ ", TOOLS[p].name);
+    x += ui_text(x, 1, 0x0C0E12, UI_ACCENT, " %s ", TOOLS[s_tool].name);
+    ui_text(x, 1, UI_FAINT, UI_CLEAR, " ▶ %s", TOOLS[n].name);
     char c = s_lv.map[s_cz][s_cx], info[96];
     char link[24] = "";
     if (strchr("_=O", c) && c && s_lv.chan[s_cz][s_cx]) snprintf(link, sizeof link, " · 연결 %d", s_lv.chan[s_cz][s_cx]);
@@ -356,18 +353,24 @@ void editor_draw(int frame)
              s_cx == s_lv.sx && s_cz == s_lv.sz ? " · 시작 위치" : "",
              s_lv.has_start2 && s_cx == s_lv.sx2 && s_cz == s_lv.sz2 ? " · 2번 시작 위치" : "");
     if (c == 'M' || c == 'S' || c == 'E') snprintf(info + strlen(info), sizeof info - strlen(info), " · 각도 %d", s_lv.rot[s_cz][s_cx]);
-    term_text(g_cols - 1 - term_str_w(info), 1, 0xE8ECF4, 0x161822, "%s", info);
+    ui_text(g_cols - 2 - term_str_w(info), 1, UI_TEXT, UI_CLEAR, "%s", info);
 
     if (s_naming) {                                       /* name input box */
-        int bw = 50, bx = g_cols / 2 - bw / 2, by = g_rows / 2 - 2;
-        for (int y = by; y < by + 4; y++)
-            for (int xx = bx; xx < bx + bw; xx++) g_back[y][xx] = (VCell){ 0xFFFFFF, 0x1A1E2A, " ", 0 };
-        term_text(bx + 2, by + 1, 0xFFD27A, 0x1A1E2A, "방 이름");
-        term_text(bx + 2, by + 2, 0xFFFFFF, 0x2E3550, " %s%s ", s_lv.name, (frame / 8) % 2 ? "_" : " ");
+        int bw = 50, bx = g_cols / 2 - bw / 2, by = g_rows / 2 - 3;
+        ui_fill(bx, by, bw, 6, UI_PANEL);
+        ui_text(bx + 2, by + 1, UI_DIM, UI_PANEL, "방 이름");
+        ui_frame(bx + 2, by + 2, bw - 4, 3, UI_ACCENT, UI_BG, NULL);
+        int w = ui_text_clip(bx + 4, by + 3, UI_TEXT, UI_BG, bw - 9, s_lv.name);
+        if ((frame / 8) % 2) ui_text(bx + 4 + w, by + 3, UI_ACCENT, UI_BG, "▏");
     }
-    if (s_msg[0]) term_text(g_cols / 2 - term_str_w(s_msg) / 2 - 1, g_rows - 3, 0xFFE6A0, 0x22252F, " %s ", s_msg);
-    term_bar(g_rows - 1, 0x161822);
-    term_text(1, g_rows - 1, 0x9AA0B0, 0x161822,
-              "방향키 커서  Tab/[ ] 도구  Enter/F 놓기  X 지우기  Q/E 돌리기  L 연결  ,/. 카메라  V 풀이확인  T 시험  S 저장  N 이름  ESC 나가기");
+    if (s_msg[0]) {
+        int mw = term_str_w(s_msg) + 4, mx = g_cols / 2 - mw / 2;
+        ui_shade(mx, g_rows - 3, mw, 1, 225);
+        ui_text(mx + 2, g_rows - 3, UI_GOLD, UI_CLEAR, "%s", s_msg);
+    }
+    static const char *K[] = { "방향키", "커서", "Tab [ ]", "도구", "Enter F", "놓기", "X", "지우기", "Q E", "돌리기", "ESC", "나가기",
+                               "S", "저장", "T", "시험", "V", "풀이 확인", "L", "연결", "N", "이름", ", .", "카메라" };
+    ui_shade(0, g_rows - 1, g_cols, 1, 225);
+    ui_keys(2, g_rows - 1, UI_CLEAR, K, 12);
     term_present();
 }

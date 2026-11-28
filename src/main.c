@@ -92,7 +92,6 @@ static void go_menu(const char *msg)
     game_reset();
     prepare_levels(0);
     game_init(0);
-    game_solve();                                         /* the background shows the solved room */
     progress_load();                                      /* show solved rooms in the menu */
     menu_open(msg);
     s_ui = UI_MENU;
