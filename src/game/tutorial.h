@@ -15,7 +15,9 @@
 
 extern int g_room_intro;                /* 1 if the current room started with an introduction card */
 
-void tutorial_room_start(void);         /* game_init: reset the steps, show what is new in this room */
+/* a room starts (game_init, or walking through a door): reset the steps, show what is new in this room.
+ * title is the card's first line (NULL: "new in this room") */
+void tutorial_room_start(const char *title);
 void tutorial_join(int p);              /* a player joined during the room */
 void tutorial_tick(void);               /* advance each player's step (solo / host) */
 const char *tutorial_text(int step);    /* what step (1..TUT_STEPS) asks for */

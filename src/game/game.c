@@ -158,7 +158,7 @@ void game_init(int level)
     for (int i = 0; i < MAXPLAYER; i++)
         if (g_pl[i].on) place_player(i);
     game_simulate();
-    tutorial_room_start();                                /* tutorial steps, or a card about devices new in this room */
+    tutorial_room_start(NULL);                            /* tutorial steps, or a card about devices new in this room */
 }
 
 void game_solve_setup(void)
@@ -415,8 +415,12 @@ static void through_door(void)
     if (g_cur_level + 1 < g_nlevels) {
         g_cur_level++;
         restart_room();
-        if (rec == 1) game_message(-1, "방 %d/%d: %s   (지난 방 새 기록: %d번 조작)", g_cur_level + 1, g_nlevels, g_levels[g_cur_level].name, moves);
-        else game_message(-1, "방 %d/%d: %s", g_cur_level + 1, g_nlevels, g_levels[g_cur_level].name);
+        char head[160];
+        if (rec == 1) snprintf(head, sizeof head, "방 %d/%d: %s   (지난 방 새 기록: %d번 조작)", g_cur_level + 1, g_nlevels, g_levels[g_cur_level].name, moves);
+        else snprintf(head, sizeof head, "방 %d/%d: %s", g_cur_level + 1, g_nlevels, g_levels[g_cur_level].name);
+        /* the tutorial ends (or starts) with the room; a card about new devices carries the room line as its title */
+        tutorial_room_start(head);
+        if (!g_room_intro) game_message(-1, "%s", head);
     } else if (!g_cleared) {
         g_cleared = 1;
         game_message(-1, "모든 방을 풀었어요! 빛의 신전을 빠져나왔습니다");

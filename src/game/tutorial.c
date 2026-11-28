@@ -114,7 +114,7 @@ static unsigned features(const Level *lv)
     return f;
 }
 
-void tutorial_room_start(void)
+void tutorial_room_start(const char *title)
 {
     const Level *lv = &g_levels[g_cur_level];
     for (int p = 0; p < MAXPLAYER; p++) {
@@ -128,8 +128,8 @@ void tutorial_room_start(void)
     unsigned fresh = features(lv) & ~seen;
     if (!fresh) return;
     char text[400];
-    int n = snprintf(text, sizeof text, "이 방에서 처음 나오는 것"), shown = 0;
-    for (int k = 0; k < NFEAT && shown < 3; k++)          /* at most three lines; the rest show up in later rooms' play */
+    int n = snprintf(text, sizeof text, "%s", title ? title : "이 방에서 처음 나오는 것"), shown = 0;
+    for (int k = 0; k < NFEAT && shown < 3; k++)          /* at most three lines (a card has four) */
         if (fresh & 1u << k) {
             n += snprintf(text + n, sizeof text - (size_t)n, "\n◆ %s", FEAT[k]);
             shown++;
