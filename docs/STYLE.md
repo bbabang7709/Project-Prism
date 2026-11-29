@@ -27,8 +27,8 @@ float b = to_x * dx + to_z * dz;
 |---|---|---|
 | 다른 모듈에서 부르는 함수 | `모듈_동사` | `optics_simulate`, `world_load_levels`, `hud_draw` |
 | 파일 안에서만 쓰는 함수 | `static`, 하는 일을 동사로 | `next_crossing`, `draw_room_panel`, `read_map_row` |
-| 여러 모듈이 쓰는 전역 | `g_` + 이름 | `g_obj`, `g_levels` |
-| 한 파일 안의 전역 | `static`, `s_` + 이름 | `s_layer`, `s_screen` |
+| 여러 모듈이 쓰는 전역 | `g_` + 이름 | `g_world`, `g_levels` |
+| 한 파일 안의 전역 | `static`, `s_` + 이름 | `s_screen`, `s_world` |
 | 상수, 매크로 | 대문자와 밑줄, 줄이지 않고 풀어 씀 | `ROOM_W`, `BEAM_Y`, `PLAYER_R`, `MAX_HOP` |
 | 구조체 | 대문자로 시작 | `Beam`, `Walk`, `Parser`, `Options` |
 

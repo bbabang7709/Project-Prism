@@ -106,7 +106,7 @@ static void start_solo(int level)
 {
     game_reset();
     prepare_levels(1);
-    g_record = 1;                                         /* record solved rooms in the progress file */
+    g_play.record = 1;                                         /* record solved rooms in the progress file */
     game_init(level < g_nlevels ? level : 0);
     game_find_target(g_me);
     greet("거울을 들고, 놓고, 돌려서 모든 수정에 맞는 색의 빛을 보내세요");
@@ -118,7 +118,7 @@ static void start_host(int level)
     char err[256];
     game_reset();
     prepare_levels(0);
-    g_record = 1;
+    g_play.record = 1;
     game_init(level < g_nlevels ? level : 0);
     if (net_host(s_port, err, sizeof err) < 0) {
         go_menu(err);
@@ -293,7 +293,7 @@ static void toggle_display_mode(void)
 
 static void play_press(int vk)
 {
-    int leave = vk == VK_ESC || (g_cleared && vk == VK_ENTER);
+    int leave = vk == VK_ESC || (g_play.cleared && vk == VK_ENTER);
     if (leave && s_testing) { back_to_editor(); return; }
     if (leave) { go_menu(NULL); return; }
 

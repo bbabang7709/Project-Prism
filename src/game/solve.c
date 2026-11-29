@@ -53,7 +53,7 @@ int game_solve(void)
             v /= 8;
         }
         game_simulate();
-        if (g_solved) return 1;
+        if (g_play.solved) return 1;
     }
     return 0;
 }
@@ -160,7 +160,7 @@ void solve_hint(int p)
 {
     Solution s = solve_from_start();
     const Player *me = &g_pl[p];
-    if (g_solved) {
+    if (g_play.solved) {
         set_hint(p, -1, -1, -1, "문이 열려 있어요. 문으로 걸어 나가세요");
         return;
     }

@@ -50,10 +50,10 @@ static void apply_view_options(const Options *o)
     if (o->halfblock) hud_set_quad(0);
     if (o->full_res) hud_set_autores(0);                  /* no dynamic resolution (benchmarks) */
     if (o->has_cam) {
-        cam_yaw = cam_yaw_target = o->cam_yaw;
-        cam_pitch = o->cam_pitch;
+        g_cam.yaw = g_cam.yaw_target = o->cam_yaw;
+        g_cam.pitch = o->cam_pitch;
     }
-    if (o->has_dist) cam_dist = o->cam_dist;
+    if (o->has_dist) g_cam.dist = o->cam_dist;
 }
 
 /* read the rooms and build the first one; a joiner gets its room from the host instead. 0 on failure */

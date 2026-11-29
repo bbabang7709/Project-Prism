@@ -24,14 +24,10 @@ Player g_pl[MAXPLAYER] = {
 };
 int g_me;
 
-float cam_yaw = 0.62f, cam_yaw_target = 0.62f, cam_pitch = -0.98f, cam_dist = 17.5f;
+#define CAMERA_START { .yaw = 0.62f, .yaw_target = 0.62f, .pitch = -0.98f, .dist = 17.5f }
 
-int g_solved;
-int g_moves;
-int g_cleared;
-int g_ticks;
-int g_total_moves;
-int g_record;
+Camera g_cam = CAMERA_START;
+PlayState g_play;
 
 /* undo: object state and what each player carried before a move (cleared on room change or reset) */
 #define MAXUNDO 64
@@ -45,11 +41,8 @@ void game_reset(void)
         g_pl[i] = (Player){ .on = i == 0, .yaw = PI / 2, .pitch = -0.35f, .fp = 1, .walk_yaw = 0.62f,
                             .carry = -1, .tobj = -1, .tx = -1, .tz = -1 };
     g_me = 0;
-    cam_yaw = cam_yaw_target = 0.62f;
-    cam_pitch = -0.98f;
-    cam_dist = 17.5f;
-    g_solved = g_moves = g_cleared = g_ticks = g_total_moves = 0;
-    g_record = 0;
+    g_cam = (Camera)CAMERA_START;
+    g_play = (PlayState){ 0 };
     s_nundo = 0;
 }
 
@@ -123,10 +116,10 @@ void game_simulate(void)
     for (int pass = 0; pass < 4; pass++) {
         unsigned before = sensor_mask(NULL);
         update_plates();
-        g_solved = optics_simulate(&g_world, b, n);
+        g_play.solved = optics_simulate(&g_world, b, n);
         if (sensor_mask(NULL) == before) break;
     }
-    world_set_door(g_solved);
+    world_set_door(g_play.solved);
     g_sim_us = (int)(now_us() - t0);
 }
 
@@ -202,11 +195,11 @@ void game_message(int p, const char *fmt, ...)
 static void after_change(void)
 {
     for (int i = 0; i < MAXPLAYER; i++) g_pl[i].hint_t = 0;   /* after a change the hint may no longer fit */
-    int was = g_solved;
+    int was = g_play.solved;
     game_simulate();
-    g_moves++;
-    g_total_moves++;
-    if (g_solved && !was) game_message(-1, "모든 수정이 빛났어요! 문이 열렸습니다 (%d번 조작)", g_moves);
+    g_play.moves++;
+    g_play.total_moves++;
+    if (g_play.solved && !was) game_message(-1, "모든 수정이 빛났어요! 문이 열렸습니다 (%d번 조작)", g_play.moves);
 }
 
 /* remember the state before a move; when full, drop the oldest */
@@ -260,9 +253,9 @@ static void undo(int p)
         if (!o->held) g_world.objat[o->z][o->x] = i + 1;
     }
     for (int i = 0; i < MAXPLAYER; i++) g_pl[i].carry = u->carry[i];
-    int was = g_solved;
+    int was = g_play.solved;
     game_simulate();
-    if (g_solved && !was) game_message(-1, "모든 수정이 빛났어요! 문이 열렸습니다");
+    if (g_play.solved && !was) game_message(-1, "모든 수정이 빛났어요! 문이 열렸습니다");
     else game_message(-1, "한 번 되돌렸어요 (더 되돌릴 수 있는 횟수 %d)", s_nundo);
     for (int i = 0; i < MAXPLAYER; i++) if (g_pl[i].on) game_find_target(i);
 }
@@ -404,7 +397,7 @@ static void restart_room(void)
     for (int i = 0; i < MAXPLAYER; i++)
         if (g_pl[i].on) place_player(i);
     game_simulate();
-    g_moves = 0;
+    g_play.moves = 0;
     for (int i = 0; i < MAXPLAYER; i++)
         if (g_pl[i].on) game_find_target(i);
 }
@@ -412,7 +405,7 @@ static void restart_room(void)
 /* went through the open door: next room, or the end after the last one */
 static void through_door(void)
 {
-    int rec = g_record ? progress_record(g_levels[g_cur_level].file, g_moves) : 0, moves = g_moves;
+    int rec = g_play.record ? progress_record(g_levels[g_cur_level].file, g_play.moves) : 0, moves = g_play.moves;
     if (g_cur_level + 1 < g_nlevels) {
         g_cur_level++;
         restart_room();
@@ -422,8 +415,8 @@ static void through_door(void)
         /* the tutorial ends (or starts) with the room; a card about new devices carries the room line as its title */
         tutorial_room_start(head);
         if (!g_room_intro) game_message(-1, "%s", head);
-    } else if (!g_cleared) {
-        g_cleared = 1;
+    } else if (!g_play.cleared) {
+        g_play.cleared = 1;
         game_message(-1, "모든 방을 풀었어요! 빛의 신전을 빠져나왔습니다");
     }
 }
@@ -447,7 +440,7 @@ void game_action(int p, int act)
 void game_join(int p)
 {
     Player *pl = &g_pl[p];
-    *pl = (Player){ .on = 1, .fp = 1, .walk_yaw = cam_yaw, .carry = -1, .tobj = -1, .tx = -1, .tz = -1 };
+    *pl = (Player){ .on = 1, .fp = 1, .walk_yaw = g_cam.yaw, .carry = -1, .tobj = -1, .tx = -1, .tz = -1 };
     place_player(p);
     game_simulate();
     game_find_target(p);
@@ -488,12 +481,12 @@ void game_view_key(int vk)
         me->fp = !me->fp;
         game_message(g_me, me->fp ? "1인칭 시점" : "내려다보기 시점 (←→ 카메라 회전)");
         break;
-    case VK_PLUS: cam_dist = fmaxf(10, cam_dist - 1.5f); break;
-    case VK_MINUS: cam_dist = fminf(30, cam_dist + 1.5f); break;
-    case VK_LEFT: if (!me->fp) cam_yaw_target -= PI / 4; break;
-    case VK_RIGHT: if (!me->fp) cam_yaw_target += PI / 4; break;
-    case VK_UP: if (!me->fp) cam_pitch = fmaxf(-1.35f, cam_pitch - 0.08f); break;
-    case VK_DOWN: if (!me->fp) cam_pitch = fminf(-0.3f, cam_pitch + 0.08f); break;
+    case VK_PLUS: g_cam.dist = fmaxf(10, g_cam.dist - 1.5f); break;
+    case VK_MINUS: g_cam.dist = fminf(30, g_cam.dist + 1.5f); break;
+    case VK_LEFT: if (!me->fp) g_cam.yaw_target -= PI / 4; break;
+    case VK_RIGHT: if (!me->fp) g_cam.yaw_target += PI / 4; break;
+    case VK_UP: if (!me->fp) g_cam.pitch = fmaxf(-1.35f, g_cam.pitch - 0.08f); break;
+    case VK_DOWN: if (!me->fp) g_cam.pitch = fminf(-0.3f, g_cam.pitch + 0.08f); break;
     }
 }
 
@@ -562,10 +555,10 @@ static void player_tick(int p, float dt)
         if (!circle_hits(p, pl->x + vx, pl->z)) { pl->x += vx; moved = 1; }
         if (!circle_hits(p, pl->x, pl->z + vz)) { pl->z += vz; moved = 1; }
         if (moved) {
-            int was = g_solved;
+            int was = g_play.solved;
             game_simulate();                              /* the body may block a beam */
-            if (g_solved && !was) game_message(-1, "모든 수정이 빛났어요! 문이 열렸습니다");
-            if (g_solved && world_is_door((int)floorf(pl->x), (int)floorf(pl->z))) through_door();
+            if (g_play.solved && !was) game_message(-1, "모든 수정이 빛났어요! 문이 열렸습니다");
+            if (g_play.solved && world_is_door((int)floorf(pl->x), (int)floorf(pl->z))) through_door();
         }
     }
 }
@@ -574,22 +567,22 @@ void game_tick(float dt)
 {
     Player *me = &g_pl[g_me];
     me->keys = game_local_keys();
-    me->walk_yaw = cam_yaw;
+    me->walk_yaw = g_cam.yaw;
     for (int i = 0; i < MAXPLAYER; i++)
         if (g_pl[i].on) { player_tick(i, dt); game_find_target(i); }
-    cam_yaw += (cam_yaw_target - cam_yaw) * 0.25f;        /* the camera turns smoothly */
+    g_cam.yaw += (g_cam.yaw_target - g_cam.yaw) * 0.25f;        /* the camera turns smoothly */
     for (int i = 0; i < MAXPLAYER; i++)
         if (g_pl[i].msg_t > 0) g_pl[i].msg_t--;
     for (int i = 0; i < MAXPLAYER; i++)
         if (g_pl[i].hint_t > 0) g_pl[i].hint_t--;
     tutorial_tick();
     guide_tick(dt);
-    if (!g_cleared) g_ticks++;
+    if (!g_play.cleared) g_play.ticks++;
 }
 
 void game_local_tick(void)
 {
-    cam_yaw += (cam_yaw_target - cam_yaw) * 0.25f;
+    g_cam.yaw += (g_cam.yaw_target - g_cam.yaw) * 0.25f;
     if (g_pl[g_me].msg_t > 0) g_pl[g_me].msg_t--;
     if (g_pl[g_me].hint_t > 0) g_pl[g_me].hint_t--;
     guide_tick(1.0f / 30);                                /* the guide follows the hint the host sent */
@@ -610,7 +603,7 @@ void game_view(View *v)
         if (me->hint_obj >= 0) sel = me->hint_obj;
         if (me->hint_x >= 0) { tx = me->hint_x; tz = me->hint_z; }
     }
-    *v = (View){ me->fp, me->x, me->z, me->yaw, me->pitch, cam_yaw, cam_pitch, cam_dist, tx, tz, sel,
+    *v = (View){ me->fp, me->x, me->z, me->yaw, me->pitch, g_cam.yaw, g_cam.pitch, g_cam.dist, tx, tz, sel,
                  g_seg, g_nseg, bodies, n, 1, me->y, &g_world };
 }
 
@@ -631,7 +624,7 @@ void game_print_state(const char *title)
 {
 
     int total, lit = optics_count_lit(&g_world, &total);
-    printf("%s: %d segments, crystals %d/%d, door %s\n", title, g_nseg, lit, total, g_solved ? "open" : "closed");
+    printf("%s: %d segments, crystals %d/%d, door %s\n", title, g_nseg, lit, total, g_play.solved ? "open" : "closed");
     for (int i = 0; i < g_world.nobj; i++) {
         const Obj *o = &g_world.obj[i];
         if (o->kind == O_CRYSTAL)

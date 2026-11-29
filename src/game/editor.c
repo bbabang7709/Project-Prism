@@ -107,7 +107,7 @@ const Level *editor_level(void) { return &s_lv; }
 /* turn screen up/down/left/right into a cell step for the current camera angle */
 static void move_cursor(int up, int right)
 {
-    float fx = sinf(cam_yaw), fz = cosf(cam_yaw), rx = cosf(cam_yaw), rz = -sinf(cam_yaw);
+    float fx = sinf(g_cam.yaw), fz = cosf(g_cam.yaw), rx = cosf(g_cam.yaw), rz = -sinf(g_cam.yaw);
     float vx = fx * (float)up + rx * (float)right, vz = fz * (float)up + rz * (float)right;
     if (fabsf(vx) >= fabsf(vz)) s_cx += vx > 0 ? 1 : -1;
     else s_cz += vz > 0 ? 1 : -1;
@@ -227,7 +227,7 @@ static void verify(void)
         msg("거울이 %d개라 풀이 확인에 약 %.0f초 걸려요. 거울을 줄이거나 방 파일의 rot로 정답에 가깝게 두세요", k, est);
         return;
     }
-    if (g_solved) {
+    if (g_play.solved) {
         msg("처음부터 풀려 있어요. 거울 각도를 바꿔 풀리지 않은 상태로 시작하게 하세요");
     } else if (game_solve()) {
         char sol[160] = "";
@@ -289,8 +289,8 @@ int editor_key(int vk)
     case VK_BACK: case 'X': erase(); break;
     case 'Q': rotate(-1); break;
     case 'E': rotate(1); break;
-    case VK_PLUS: cam_dist = fmaxf(10, cam_dist - 1.5f); break;
-    case VK_MINUS: cam_dist = fminf(30, cam_dist + 1.5f); break;
+    case VK_PLUS: g_cam.dist = fmaxf(10, g_cam.dist - 1.5f); break;
+    case VK_MINUS: g_cam.dist = fminf(30, g_cam.dist + 1.5f); break;
     case 'N':
         s_naming = 1;
         snprintf(s_old_name, sizeof s_old_name, "%s", s_lv.name);
@@ -337,8 +337,8 @@ void editor_text(int ch)
     }
     if (ch == ']') s_tool = (s_tool + 1) % NTOOL;
     else if (ch == '[') s_tool = (s_tool + NTOOL - 1) % NTOOL;
-    else if (ch == ',') cam_yaw_target -= PI / 4;
-    else if (ch == '.') cam_yaw_target += PI / 4;
+    else if (ch == ',') g_cam.yaw_target -= PI / 4;
+    else if (ch == '.') g_cam.yaw_target += PI / 4;
 }
 
 /* ---------- drawing ---------- */
@@ -346,12 +346,12 @@ void editor_text(int ch)
 void editor_draw(int frame)
 {
     if (g_cols < 80 || g_rows < 24) { ui_too_small(); term_present(); return; }
-    cam_yaw += (cam_yaw_target - cam_yaw) * 0.25f;
+    g_cam.yaw += (g_cam.yaw_target - g_cam.yaw) * 0.25f;
     int W, H;
     View v;
     memset(&v, 0, sizeof v);
     hud_frame_size(&W, &H, &v.paspect);
-    v.cam_yaw = cam_yaw; v.cam_pitch = cam_pitch; v.cam_dist = cam_dist;
+    v.cam_yaw = g_cam.yaw; v.cam_pitch = g_cam.pitch; v.cam_dist = g_cam.dist;
     v.tx = s_cx; v.tz = s_cz;                             /* mark the cursor cell */
     v.sel_obj = g_world.objat[s_cz][s_cx] - 1;                  /* yellow outline on the object at the cursor */
     v.seg = g_seg;
@@ -372,7 +372,8 @@ void editor_draw(int frame)
     x += ui_text(x, 0, UI_TEXT, UI_CLEAR, "%s", s_lv.name);
     if (s_dirty) x += ui_text(x, 0, UI_GOLD, UI_CLEAR, " ●");
     x += ui_text(x, 0, UI_FAINT, UI_CLEAR, "   %s/%s", g_level_dir, s_file);
-    ui_text(x + 3, 0, g_solved ? UI_OK : UI_DIM, UI_CLEAR, "수정 %d/%d%s", lit, total, g_solved ? " · 풀린 상태" : "");
+    const char *state = g_play.solved ? " · 풀린 상태" : "";
+    ui_text(x + 3, 0, g_play.solved ? UI_OK : UI_DIM, UI_CLEAR, "수정 %d/%d%s", lit, total, state);
 
     int p = (s_tool + NTOOL - 1) % NTOOL, n = (s_tool + 1) % NTOOL;
     x = 2 + ui_text(2, 1, UI_FAINT, UI_CLEAR, "도구   %s ◀ ", TOOLS[p].name);

@@ -53,10 +53,10 @@ void tutorial_tick(void)
         case 3: done = pl->carry < 0; break;
         case 4: done = pl->nrot > s_rot[p]; break;
         case 5: done = !pl->fp; break;
-        case 6: done = g_solved; break;
+        case 6: done = g_play.solved; break;
         default: break;                                   /* last step stays until the room changes */
         }
-        if (g_solved && pl->tut < 7) begin(p, 7);         /* solved early: skip to the door */
+        if (g_play.solved && pl->tut < 7) begin(p, 7);         /* solved early: skip to the door */
         else if (done) begin(p, pl->tut + 1);
     }
 }

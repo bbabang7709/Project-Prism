@@ -48,16 +48,27 @@ typedef struct {
 extern Player g_pl[MAXPLAYER];
 extern int g_me;                        /* this terminal's player number */
 
-/* this terminal's top-down camera */
-extern float cam_yaw, cam_yaw_target, cam_pitch, cam_dist;
+/* this terminal's top-down camera (angles in radians) */
+typedef struct {
+    float yaw;                          /* around the room's centre */
+    float yaw_target;                   /* where yaw is turning to (45-degree steps, eased) */
+    float pitch;                        /* looking down: negative */
+    float dist;                         /* from the room's centre (+ - zoom) */
+} Camera;
 
-/* puzzle state */
-extern int g_solved;                    /* every crystal lit (door open) */
-extern int g_moves;                     /* moves made in this room */
-extern int g_cleared;                   /* went through the last room's door */
-extern int g_ticks;                     /* ticks played (1/30 s; stops at the end) */
-extern int g_total_moves;               /* moves made in every room */
-extern int g_record;                    /* 1: record solved rooms in the progress file (solo, host) */
+extern Camera g_cam;
+
+/* the puzzle and the run (the host sends these to a joiner) */
+typedef struct {
+    int solved;                         /* every crystal lit (door open) */
+    int moves;                          /* moves made in this room */
+    int cleared;                        /* went through the last room's door */
+    int ticks;                          /* ticks played (1/30 s; stops at the end) */
+    int total_moves;                    /* moves made in every room */
+    int record;                         /* 1: record solved rooms in the progress file (solo, host) */
+} PlayState;
+
+extern PlayState g_play;
 
 void game_reset(void);                  /* new game: players, camera and records back to their starting values */
 

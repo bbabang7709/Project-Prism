@@ -149,11 +149,11 @@ static int send_state(int fd, int to)
 {
     Buf w = { .n = 0 };
     put8(&w, (unsigned)g_cur_level);
-    put8(&w, (unsigned)g_solved);
-    put8(&w, (unsigned)g_cleared);
-    put16(&w, (unsigned)g_moves);
-    put32(&w, (uint32_t)g_ticks);
-    put16(&w, (unsigned)g_total_moves);
+    put8(&w, (unsigned)g_play.solved);
+    put8(&w, (unsigned)g_play.cleared);
+    put16(&w, (unsigned)g_play.moves);
+    put32(&w, (uint32_t)g_play.ticks);
+    put16(&w, (unsigned)g_play.total_moves);
     for (int i = 0; i < MAXPLAYER; i++) {
         const Player *p = &g_pl[i];
         put8(&w, (unsigned)p->on);
@@ -239,10 +239,10 @@ static void apply_state(Rd *r)
 {
     int level = (int)get8(r);
     int solved = (int)get8(r);
-    g_cleared = (int)get8(r);
-    g_moves = (int)get16(r);
-    g_ticks = (int)get32(r);
-    g_total_moves = (int)get16(r);
+    g_play.cleared = (int)get8(r);
+    g_play.moves = (int)get16(r);
+    g_play.ticks = (int)get32(r);
+    g_play.total_moves = (int)get16(r);
     (void)solved;                                       /* light is recomputed below */
     for (int i = 0; i < MAXPLAYER; i++) {
         Player *p = &g_pl[i];
@@ -546,7 +546,7 @@ void net_after_tick(void)
         Buf w = { .n = 0 };
         put16(&w, game_local_keys());
         put8(&w, (unsigned)g_pl[g_me].fp);
-        putf(&w, cam_yaw);
+        putf(&w, g_cam.yaw);
         put8(&w, (unsigned)(g_look_local != 0));
         if (g_look_local) { putf(&w, g_pl[g_me].yaw); putf(&w, g_pl[g_me].pitch); }
         if (send_msg(s_peer.fd, M_INPUT, &w) < 0) drop_peer("호스트와 연결이 끊어졌어요");
