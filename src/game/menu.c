@@ -94,7 +94,8 @@ void menu_text(int ch)
 
 #define PANEL_H 12                      /* rows of the item list and of the panel beside it */
 
-/* a scrolling list of rooms in the side panel. idx[k] = g_levels index of row k (-1 = "new room"), sel = selected row */
+/* a scrolling list of rooms in the side panel.
+ * idx[k] = g_levels index of row k (-1 = "new room"), sel = selected row */
 static void draw_rooms(int x, int y, int w, int rows, const int *idx, int n, int sel, int coop_tag)
 {
     int first = sel - rows / 2;
@@ -162,7 +163,8 @@ void menu_draw(int frame)
         int vx = x0 + cw - term_str_w(v);
         ui_text(vx - 6, top + 1, UI_DIM, UI_BG, "푼 방");
         ui_text(vx, top + 1, solved == s_nsolo ? UI_OK : UI_TEXT, UI_BG, "%s", v);
-        ui_meter(x0 + cw - 18, top + 2, 18, (float)solved / (float)s_nsolo, solved == s_nsolo ? UI_OK : UI_ACCENT, UI_BG);
+        uint32_t bar = solved == s_nsolo ? UI_OK : UI_ACCENT;
+        ui_meter(x0 + cw - 18, top + 2, 18, (float)solved / (float)s_nsolo, bar, UI_BG);
     }
 
     /* items */
@@ -175,7 +177,8 @@ void menu_draw(int frame)
             ui_text(x0, y, UI_ACCENT, UI_PANEL_HI, "▌");
         }
         int w = ui_text(x0 + 3, y, on ? UI_TEXT : UI_DIM, on ? UI_PANEL_HI : UI_BG, "%s", LABEL[i]);
-        if (i == IT_HOST || i == IT_JOIN) ui_text(x0 + 4 + w, y, on ? UI_COOP : UI_FAINT, on ? UI_PANEL_HI : UI_BG, "2인");
+        if (i == IT_HOST || i == IT_JOIN)
+            ui_text(x0 + 4 + w, y, on ? UI_COOP : UI_FAINT, on ? UI_PANEL_HI : UI_BG, "2인");
     }
     for (int j = 0; j < PANEL_H - 1; j++) ui_text(rx - 2, iy + j, UI_LINE, UI_BG, "│");
 
@@ -211,7 +214,8 @@ void menu_draw(int frame)
         } else {
             ui_text_clip(rx + 2, ly + 2, UI_FAINT, UI_PANEL, bw - 4, "예: 192.168.0.10");
         }
-        ui_text_clip(rx, ly + 5, UI_FAINT, UI_BG, rw, s_editing ? "Enter: 접속   ESC: 취소" : "Enter를 누르고 주소를 입력하세요");
+        const char *how = s_editing ? "Enter: 접속   ESC: 취소" : "Enter를 누르고 주소를 입력하세요";
+        ui_text_clip(rx, ly + 5, UI_FAINT, UI_BG, rw, how);
         ui_text_clip(rx, ly + 6, UI_FAINT, UI_BG, rw, "포트를 바꿨다면 127.0.0.1:5462처럼 붙여요");
     } else if (s_sel == IT_HELP) {
         draw_controls(rx, iy, rw);
@@ -227,7 +231,9 @@ void menu_draw(int frame)
     if (s_editing) kw = ui_keys(2, g_rows - 1, UI_BAR, KE, 3);
     else if (s_sel == IT_SOLO || s_sel == IT_HOST || s_sel == IT_EDIT) kw = ui_keys(2, g_rows - 1, UI_BAR, KR, 4);
     else kw = ui_keys(2, g_rows - 1, UI_BAR, KM, 3);
-    const char *tip = "더 선명하게: 창 최대화, Ctrl + -";     /* screen resolution comes from the terminal's cell count */
-    if (g_cols < 160 && 2 + kw + term_str_w(tip) + 2 < g_cols) ui_text(g_cols - 2 - term_str_w(tip), g_rows - 1, UI_FAINT, UI_BAR, "%s", tip);
+    /* screen resolution comes from the terminal's cell count */
+    const char *tip = "더 선명하게: 창 최대화, Ctrl + -";
+    int tw = term_str_w(tip);
+    if (g_cols < 160 && 2 + kw + tw + 2 < g_cols) ui_text(g_cols - 2 - tw, g_rows - 1, UI_FAINT, UI_BAR, "%s", tip);
     term_present();
 }

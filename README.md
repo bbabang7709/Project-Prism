@@ -41,12 +41,12 @@
 |---|---|---|---|
 | 렌더러 | 픽셀마다 광선을 쏘아 복셀과 SDF 물체를 그림 | 작업 스레드(`pthread_create`), 바리어 3단계(`g_go` → `g_mid` → `g_done`)로 경계 픽셀 안티에일리어싱까지 동기화, 스레드 시작 관문(뮤텍스·조건 변수), `sysconf`로 코어 수 | `src/renderer/` |
 | 터미널 출력 | 2×2 사분 블록, **바뀐 칸만** 출력 | `tcgetattr`/`tcsetattr` raw 모드, `ioctl(TIOCGWINSZ)`, 부분 쓰기와 `EINTR`를 처리하는 `write`, `SIGWINCH` | `src/platform/terminal.c` |
-| 이벤트 루프 | 30fps로 입력·네트워크·파일 변화를 한곳에서 처리 | `timerfd`, `poll` 하나로 표준 입력·타이머·inotify·소켓을 함께 기다림 | `src/main.c` |
+| 이벤트 루프 | 30fps로 입력·네트워크·파일 변화를 한곳에서 처리 | `timerfd`, `poll` 하나로 표준 입력·타이머·inotify·소켓을 함께 기다림 | `src/main.c`, `src/app/` |
 | 2인 협동 | 호스트가 진행, 참가자는 상태를 받아 그림 | 논블로킹 TCP, 5초 제한 `connect`와 `SO_ERROR`, 바이너리 프로토콜(버전 8), 받은 값의 범위·NaN 검사 | `src/net/` |
 | 방 파일 | 텍스트 레벨, 게임 안 에디터 | `open`/`fstat`/`read`, 임시 파일 → `fsync` → `rename` 원자적 저장, **`inotify`로 실시간 다시 읽기** | `src/world/` (`watch.c`) |
 | 진행 기록 | 푼 방과 최소 조작 수 | 같은 원자적 저장, `getenv` | `src/game/progress.c` |
 | 시그널 | 어떻게 끝나도 터미널 복구 | `sigaction`(`SIGINT`, `SIGTERM`, `SIGHUP`) | `src/platform/terminal.c` |
-| 시험 | 기준 커밋과 결과를 바이트 단위로 비교 | `fork`, `dup2`, `chdir`, `execv`, `waitpid`, AddressSanitizer·UBSan 빌드 | `tests/baseline.c` |
+| 시험 | 기준 커밋과 결과(글자 출력, 스크린샷)를 비교 | `fork`, `dup2`, `chdir`, `execv`, `waitpid`, AddressSanitizer·UBSan 빌드 | `tests/baseline.c` |
 | 성능 표시 (`P`) | 스레드별 작업·대기 시간, 터미널 출력 바이트 | `clock_gettime(CLOCK_MONOTONIC)`, 해상도 자동 조절, `gprof`·`--bench`로 찾은 병목 최적화 | `src/game/hud.c` |
 
 **비슷해 보일 수 있는 프로젝트와 다른 점**
@@ -158,9 +158,10 @@ make clean
 make test     # 기준 커밋(기본: 마지막 커밋)과 결과 비교 + 모든 방 풀이 확인
 make check    # 모든 방 풀이 확인만
 make sanitize # AddressSanitizer·UBSan 빌드 (prism-san)
+make style    # 코드 형식 확인 (한 줄 120칸, 탭, 줄 끝 공백: docs/STYLE.md)
 ```
 
-- `make test`는 기준 커밋의 소스를 `git archive`로 꺼내 같은 플래그로 빌드하고, C로 작성한 비교 프로그램(`tests/baseline.c`)이 두 실행 파일을 같은 인자로 실행(`fork`, `execv`, `dup2`, `waitpid`)해 `--check` 출력과 스크린샷 8장이 **바이트 단위로 같은지** 비교합니다. 이어서 모든 방이 닫힌 문으로 시작하고 풀 수 있는지 확인합니다.
+- `make test`는 기준 커밋의 소스를 `git archive`로 꺼내 같은 플래그로 빌드하고, C로 작성한 비교 프로그램(`tests/baseline.c`)이 두 실행 파일을 같은 인자로 실행(`fork`, `execv`, `dup2`, `waitpid`)해 `--check` 출력 7개가 정확히 같은지, 스크린샷 13장이 **눈에 보이는 차이 없이 같은지**(실수 반올림으로 생기는 색 1~2 차이는 허용, `make test STRICT=1`은 바이트 단위) 비교합니다. 이어서 모든 방이 닫힌 문으로 시작하고 풀 수 있는지 확인합니다.
 - git 기록이 없는 사본(zip 등)에서는 기준 비교를 건너뛰고 방 풀이 확인만 합니다.
 - 자세한 내용, 메모리 검사 결과, 모든 명령행 옵션은 [docs/TESTING.md](docs/TESTING.md)에 있습니다.
 
@@ -274,7 +275,8 @@ Project-Prism/
 │   ├── DESIGN.md              # 엔진 설계와 구현 (주요 기능 15가지, 모듈 의존 관계)
 │   ├── GAME.md                # 게임 규칙, 두 높이의 빛, 물체 구분법, 방 16개
 │   ├── LEVELS.md              # 레벨 에디터, 방 파일 형식
-│   ├── TESTING.md             # make test·check·sanitize, 메모리 검사 결과, 명령행 옵션
+│   ├── TESTING.md             # make test·check·sanitize·style, 메모리 검사 결과, 명령행 옵션
+│   ├── STYLE.md               # 코드 작성 규칙 (형식, 이름, 함수 크기, 주석, 오류 처리)
 │   ├── WINDOWS.md             # (선택) Windows 마우스 시선 도우미
 │   └── images/                # README 스크린샷 (./prism --shot 으로 저장)
 ├── levels/                    # 방 파일 (이름 순서대로 방 1, 2, ...)
@@ -295,7 +297,11 @@ Project-Prism/
 │   ├── 15-pass-the-light.lvl  # 나뉜 2인용 방: 고리로 빛 넘기기, 감지기로 상대 창살 열기
 │   └── 16-trade.lvl           # 나뉜 2인용 방: 거울과 프리즘 바꿔 쓰기
 ├── src/
-│   ├── main.c                 # 명령행 옵션, 시험·스크린샷 모드, 30fps 이벤트 루프, 방 파일 실시간 다시 읽기
+│   ├── main.c                 # 시작 순서, 30fps poll 이벤트 루프
+│   ├── app/
+│   │   ├── options.c/.h       # 명령행 옵션 → Options 구조체
+│   │   ├── devmode.c/.h       # 시험·스크린샷 모드 (--check, --solve, --shot, --term-shot, --bench, --icon)
+│   │   └── session.c/.h       # 메뉴·게임·에디터 전환, 키 처리, 방 파일 실시간 다시 읽기, 마우스 시선
 │   ├── common/
 │   │   ├── config.h           # 방·버퍼 크기, 스레드 수, 플레이어 크기 상수
 │   │   ├── mathutil.h         # clampf
@@ -309,7 +315,8 @@ Project-Prism/
 │   │   ├── renderer.c/.h      # View로 한 프레임 그리기, 작업 스레드와 시간 측정, 윤곽선, 비네트, PPM·PNG 저장
 │   │   └── raycast.c/.h       # 화면 광선 추적, 물체 SDF, 표면 조명 (렌더러 내부)
 │   ├── game/
-│   │   ├── game.c/.h          # 플레이어·카메라, 달리기·점프, 겨누기, 들기·놓기·돌리기, 퍼즐 판정, 방 이동, 자동 풀이, 힌트
+│   │   ├── game.c/.h          # 플레이어·카메라, 달리기·점프, 겨누기, 들기·놓기·돌리기, 퍼즐 판정, 방 이동
+│   │   ├── solve.c/.h         # 자동 풀이(거울 각도 전부 시험), 힌트 (풀이와 지금을 비교해 다음 한 단계)
 │   │   ├── guide.c/.h         # 힌트 안내자 (BFS 길 찾기, 걷기, 그릴 몸)
 │   │   ├── tutorial.c/.h      # 튜토리얼 단계, 처음 나오는 장치 소개 카드
 │   │   ├── hud.c/.h           # 픽셀 → 블록 문자 칸(2×2 사분 블록, 반블록), 방·수정 패널, 알림, 튜토리얼, 손에 든 것 창, 끝 화면, 성능 표시, 해상도 자동 조절
@@ -327,7 +334,8 @@ Project-Prism/
 ├── tools/
 │   └── mouselock.c            # (선택) Windows 도우미: 게임 실행, 포인터 숨김·고정, 마우스 이동량, 실제 키 상태
 └── tests/
-    └── baseline.c             # 기준 커밋과 결과 비교, 방 풀이 확인 (make test, make check)
+    ├── baseline.c             # 기준 커밋과 결과 비교, 방 풀이 확인 (make test, make check)
+    └── style.c                # 코드 형식 확인 (make style)
 ```
 
 모듈 사이의 의존 관계와 설계 원칙은 [docs/DESIGN.md](docs/DESIGN.md#모듈-의존-관계)에 있습니다.
@@ -338,17 +346,17 @@ Project-Prism/
 
 | 모듈 | 코드 줄 수 |
 |---|---:|
-| `game` (게임, HUD, 화면 부품, 메뉴, 에디터, 진행 기록, 힌트 안내자, 튜토리얼) | 2,111 |
-| `renderer` | 980 |
-| `world` (방 파일, 방 폴더 지켜보기) | 565 |
-| `platform` (터미널, 입력, 도우미 연결) | 521 |
-| `net` | 515 |
-| `main.c` | 466 |
-| `optics` | 250 |
+| `game` (게임, HUD, 화면 부품, 메뉴, 에디터, 진행 기록, 자동 풀이·힌트, 힌트 안내자, 튜토리얼) | 2,384 |
+| `renderer` | 1,215 |
+| `world` (방 파일, 방 폴더 지켜보기) | 745 |
+| `main.c`, `app` (시작 순서·이벤트 루프, 옵션, 시험 모드, 세션) | 737 |
+| `net` | 547 |
+| `platform` (터미널, 입력, 도우미 연결) | 524 |
+| `optics` | 371 |
 | `common` | 28 |
-| **합계** | **5,436** |
+| **합계** | **6,551** |
 
-주석과 빈 줄을 뺀 C 코드 줄 수이며, `tests/`(211줄)와 Windows 도우미 `tools/mouselock.c`(432줄)는 포함하지 않았습니다.
+주석과 빈 줄을 뺀 C 코드 줄 수이며, `tests/`(366줄)와 Windows 도우미 `tools/mouselock.c`(439줄)는 포함하지 않았습니다. 긴 함수를 나누고 한 줄에 선언 하나씩 쓰도록 정리하면서 줄 수가 늘었습니다(기능은 같음).
 
 ---
 

@@ -12,7 +12,8 @@
  *   name 빛의 신전        room name
  *   start 2 8 E          start cell (x z) and facing E S W N
  *   rot 6 2 2            starting angle 0-7 of the object at (x, z) (mirrors in 22.5 degree steps, emitters 45)
- *   coop 11 9            two-player room: solved while someone stands at (x, z) blocking light (skipped when solo). "coop" alone also works
+ *   coop 11 9            two-player room: solved while someone stands at (x, z) blocking light (skipped when solo).
+ *                        "coop" alone also works
  *   start2 12 4 W        player 2's start cell and facing (split rooms start each player in their own half)
  *   link 4 5 1           ties the plate/sensor/gate at (x, z) to link 1 (0-3, default 0).
  *                        a gate is open while every plate of its link is pressed and every sensor of it is lit
@@ -21,9 +22,11 @@
  *   tutorial             a tutorial room: a card walks each player through the basics step by step
  *   map                  the next 12 lines are the 16-column map
  *   map characters: . floor  # wall  | pillar  D door  g glass  E emitter  P prism  M mirror  S half mirror
- *             b blue filter  r red filter  R G B Y C V crystals (red, green, blue, yellow, cyan = green+blue, magenta = red+blue)
- *             _ plate  = gate (open while every plate is pressed and every sensor is lit; people or objects press plates)
- *             O sensor (lit by any light)  T portal (0 or 2 per room; light entering one leaves the other in the same direction)
+ *             b blue filter  r red filter
+ *             R G B Y C V crystals (red, green, blue, yellow, cyan = green+blue, magenta = red+blue)
+ *             _ plate (people or objects press it)  = gate (open while every plate is pressed and every sensor is lit)
+ *             O sensor (lit by any light)
+ *             T portal (0 or 2 per room; light entering one leaves the other in the same direction)
  *             K box (can be carried; stops light and presses plates)
  *             h hatch (people cannot pass, light can, objects put on it can be taken from either side)
  *             w low wall (knee high: stops people and low beams, high beams pass over)
@@ -39,7 +42,8 @@
 
 #define MAXLEVEL 32
 
-enum { B_AIR, B_FLOOR, B_WALL, B_GLASS, B_DOOR, B_PLATE, B_PLATE_ON, B_GATE, B_HATCH };   /* plate (up/pressed), gate, hatch floor */
+/* plate (up/pressed), gate, hatch floor */
+enum { B_AIR, B_FLOOR, B_WALL, B_GLASS, B_DOOR, B_PLATE, B_PLATE_ON, B_GATE, B_HATCH };
 enum { O_EMIT = 1, O_MIRROR, O_SPLIT, O_PRISM, O_FILTER, O_CRYSTAL, O_SENSOR, O_PORTAL, O_BOX, O_LIFT };
 
 typedef struct {
@@ -51,8 +55,8 @@ typedef struct {
 
 typedef struct {
     char name[64];
-    char map[RD][RW + 1];
-    signed char rot[RD][RW];  /* starting angle of each object */
+    char map[ROOM_D][ROOM_W + 1];
+    signed char rot[ROOM_D][ROOM_W];  /* starting angle of each object */
     int sx, sz;               /* start cell */
     char face;                /* starting facing: 'E' 'S' 'W' 'N' */
     int coop;                 /* two-player room (skipped when solo) */
@@ -62,11 +66,12 @@ typedef struct {
     int nmove;                /* for the solver: solved after moving objects (move x1 z1 x2 z2) */
     signed char move[4][4];
     char file[64];            /* file name it was read from (no folder); empty for the built-in room or a new room */
-    signed char chan[RD][RW]; /* link number 0-3 of plates, sensors and gates (link lines) */
+    signed char chan[ROOM_D][ROOM_W]; /* link number 0-3 of plates, sensors and gates (link lines) */
     int has_start2, sx2, sz2; /* player 2's start cell (start2 line) */
     char face2;
     int has_stand2, stand2_x, stand2_z;   /* for the solver: a second person (second stand line) */
-    char note[512];           /* description comment lines at the top of the file ('#' included, '\n' after each); the editor writes them back */
+    /* description comment lines at the top of the file ('#' included, '\n' after each); the editor writes them back */
+    char note[512];
 } Level;
 
 extern const char *KIND_NAME[];          /* object names, indexed by O_* */
@@ -75,9 +80,9 @@ extern const float CHAN_COL[4][3];       /* colour of each link number (0 cyan, 
 extern Level g_levels[MAXLEVEL];
 extern int g_nlevels, g_cur_level;       /* number of rooms, current room (from 0) */
 
-extern uint8_t g_blk[RH][RD][RW];
+extern uint8_t g_blk[ROOM_H][ROOM_D][ROOM_W];
 extern Obj g_obj[MAXOBJ];
-extern int g_nobj, g_objat[RD][RW];
+extern int g_nobj, g_objat[ROOM_D][ROOM_W];
 
 /* read the *.lvl files in dir in name order.
  * Returns the number of rooms: 0 if the folder is missing, -1 with "file:line: reason" in err if a file is wrong */

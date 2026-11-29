@@ -30,15 +30,19 @@ static int s_layer;                    /* height of the beam being traced: 0 low
 
 static int beam_blocked(int x, int z)
 {
-    if (x < 0 || z < 0 || x >= RW || z >= RD) return 1;
+    if (x < 0 || z < 0 || x >= ROOM_W || z >= ROOM_D) return 1;
     int b = g_blk[1 + s_layer][z][x];                    /* the voxel row the beam runs through */
     return b == B_WALL || b == B_DOOR || b == B_GATE;
 }
-static int is_glass(int x, int z) { return x >= 0 && z >= 0 && x < RW && z < RD && g_blk[1 + s_layer][z][x] == B_GLASS; }
+static int is_glass(int x, int z)
+{
+    return x >= 0 && z >= 0 && x < ROOM_W && z < ROOM_D && g_blk[1 + s_layer][z][x] == B_GLASS;
+}
 
 static void add_seg(float x0, float z0, float x1, float z1, float r, float g, float b)
 {
-    if (g_nseg < MAXSEG && (fabsf(x1 - x0) + fabsf(z1 - z0)) > 1e-4f) g_seg[g_nseg++] = (Seg){ x0, z0, x1, z1, r, g, b, s_layer };
+    if (g_nseg >= MAXSEG || fabsf(x1 - x0) + fabsf(z1 - z0) <= 1e-4f) return;   /* full, or too short to see */
+    g_seg[g_nseg++] = (Seg){ x0, z0, x1, z1, r, g, b, s_layer };
 }
 
 static void rot2(float *dx, float *dz, float a)
@@ -48,180 +52,335 @@ static void rot2(float *dx, float *dz, float a)
     *dz = x * s + z * c;
 }
 
-/* light entered a cell holding one of the newer devices. st = { x, z, sx, sz }: current point and the start of this segment, cell = current cell.
- * 0: misses (keep going)  1: stops here  2: teleported (st and cell moved to the paired portal)
- * Kept apart from beam() so the order of its float math stays the same (results must be bit-identical under -ffast-math) */
-static __attribute__((noinline)) int new_device(Obj *o, float *st, int *cell, float dx, float dz, float r, float g, float b, int *hops)
+/* ---------- following one beam ---------- */
+
+typedef struct {
+    float x, z;                         /* where the beam is now */
+    float dx, dz;                       /* direction (unit length) */
+    float r, g, b;                      /* colour and strength */
+    float sx, sz;                       /* where the current straight segment started */
+    int cx, cz;                         /* current cell */
+    float n;                            /* refractive index of the current cell: 1 air, 1.5 glass */
+    int hops;                           /* portals and lifts passed */
+    int depth;                          /* how many splits led here */
+} Beam;
+
+/* where the beam leaves its cell */
+typedef struct {
+    float t;                            /* distance to the boundary */
+    float bx, bz;                       /* the point on it */
+    int axis;                           /* crosses an x boundary (0), a z boundary (1), or exactly a corner (2) */
+    int step_x, step_z;                 /* +1 or -1 */
+    int nx, nz;                         /* the cell beyond */
+} Crossing;
+
+static void segment_to(const Beam *b, float x, float z) { add_seg(b->sx, b->sz, x, z, b->r, b->g, b->b); }
+
+/* the beam goes on from (x, z): a new straight segment starts there */
+static void restart_at(Beam *b, float x, float z)
 {
-    float x = st[0], z = st[1], ccx = (float)cell[0] + 0.5f, ccz = (float)cell[1] + 0.5f, qx, qz;
-    if (o->kind == O_BOX) {                               /* box: first point on its square outline (slab method) */
-        float lo = 0, hi = 1e30f, p[2] = { x, z }, d[2] = { dx, dz }, c[2] = { ccx, ccz };
+    b->x = b->sx = x;
+    b->z = b->sz = z;
+}
+
+/* distance along direction d from coordinate p to the edge of cell `cell` */
+static float to_cell_edge(float p, int cell, float d)
+{
+    if (d > 1e-6f) return ((float)cell + 1 - p) / d;
+    if (d < -1e-6f) return ((float)cell - p) / d;
+    return 1e30f;
+}
+
+static Crossing next_crossing(const Beam *b)
+{
+    Crossing c;
+    float tx = to_cell_edge(b->x, b->cx, b->dx), tz = to_cell_edge(b->z, b->cz, b->dz);
+    /* a beam passing exactly through a cell corner (a diagonal beam) goes straight to the diagonal cell
+     * instead of through a side cell, so it never clips an object or glass in a side cell at the corner */
+    int corner = fabsf(tx - tz) < 1e-4f && tx < 1e29f;
+    c.axis = corner ? 2 : tx < tz ? 0 : 1;
+    c.t = c.axis == 1 ? tz : tx;
+    c.step_x = b->dx > 0 ? 1 : -1;
+    c.step_z = b->dz > 0 ? 1 : -1;
+    c.nx = b->cx + (c.axis != 1 ? c.step_x : 0);
+    c.nz = b->cz + (c.axis != 0 ? c.step_z : 0);
+    if (corner) {
+        c.bx = (float)(b->dx > 0 ? b->cx + 1 : b->cx);
+        c.bz = (float)(b->dz > 0 ? b->cz + 1 : b->cz);
+    } else {
+        c.bx = b->x + b->dx * c.t;
+        c.bz = b->z + b->dz * c.t;
+    }
+    return c;
+}
+
+/* distance along a ray from (x, z) in direction (dx, dz) to where it enters a body's circle (radius PLAYER_R), or -1 */
+static float ray_hits_circle(float x, float z, float dx, float dz, const Body *body)
+{
+    float to_x = x - body->x;
+    float to_z = z - body->z;
+    float b = to_x * dx + to_z * dz;
+    float c = to_x * to_x + to_z * to_z - PLAYER_R * PLAYER_R;
+    float disc = b * b - c;
+    if (c <= 0 || disc <= 0) return -1;                   /* starts inside the body, or misses it */
+    float t = -b - sqrtf(disc);
+    return t >= 0 ? t : -1;
+}
+
+/* the nearest body the beam runs into before distance tmax, or -1. High beams pass over heads */
+static float body_in_the_way(const Beam *b, float tmax)
+{
+    if (s_layer) return -1;
+    float nearest = -1;
+    for (int i = 0; i < g_nbody; i++) {
+        float t = ray_hits_circle(b->x, b->z, b->dx, b->dz, &g_body[i]);
+        if (t >= 0 && t <= tmax && (nearest < 0 || t < nearest)) nearest = t;
+    }
+    return nearest;
+}
+
+/* a wall, door or gate beyond the crossing, or the gap between two wall corners */
+static int crossing_blocked(const Beam *b, const Crossing *c)
+{
+    if (beam_blocked(c->nx, c->nz)) return 1;
+    return c->axis == 2 && beam_blocked(b->cx + c->step_x, b->cz) && beam_blocked(b->cx, b->cz + c->step_z);
+}
+
+/* into or out of glass (index n2) at the crossing: Snell's law, or total internal reflection past the
+ * critical angle. Returns 1 when it reflected (the beam stays in its cell) */
+static int cross_glass_boundary(Beam *b, const Crossing *c, float n2)
+{
+    /* the face's normal, pointing back against the beam; a corner counts as a diagonal face */
+    float ux = c->axis != 1 ? (b->dx > 0 ? -1.f : 1.f) : 0;
+    float uz = c->axis != 0 ? (b->dz > 0 ? -1.f : 1.f) : 0;
+    if (c->axis == 2) {
+        ux *= 0.70710678f;
+        uz *= 0.70710678f;
+    }
+    float eta = b->n / n2, cosi = -(b->dx * ux + b->dz * uz), k = 1 - eta * eta * (1 - cosi * cosi);
+    segment_to(b, c->bx, c->bz);
+    b->sx = c->bx;
+    b->sz = c->bz;
+    if (k < 0) {                                          /* total internal reflection: r = d - 2(d.n)n */
+        b->dx += 2 * cosi * ux;
+        b->dz += 2 * cosi * uz;
+        b->x = c->bx - ux * 1e-4f;
+        b->z = c->bz - uz * 1e-4f;
+        return 1;
+    }
+    float ndx = eta * b->dx + (eta * cosi - sqrtf(k)) * ux, ndz = eta * b->dz + (eta * cosi - sqrtf(k)) * uz;
+    float len = sqrtf(ndx * ndx + ndz * ndz);
+    b->dx = ndx / len;
+    b->dz = ndz / len;
+    b->n = n2;
+    b->r *= 0.96f;                                        /* a little light is lost at each glass face */
+    b->g *= 0.96f;
+    b->b *= 0.96f;
+    return 0;
+}
+
+/* ---------- what the beam meets in a cell ---------- */
+
+enum { GO_ON, STOP };
+
+/* a box, sensor, portal or lift in the cell (b->cx, b->cz) */
+static int meet_device(Beam *b, Obj *o)
+{
+    float ccx = (float)b->cx + 0.5f, ccz = (float)b->cz + 0.5f;
+    /* box: stops at the first point of its square outline (slab method) */
+    if (o->kind == O_BOX) {
+        float lo = 0, hi = 1e30f, p[2] = { b->x, b->z }, d[2] = { b->dx, b->dz }, c[2] = { ccx, ccz };
         for (int k = 0; k < 2; k++) {
             if (fabsf(d[k]) < 1e-6f) {
-                if (fabsf(p[k] - c[k]) > BOX_HALF) return 0;
+                if (fabsf(p[k] - c[k]) > BOX_HALF) return GO_ON;
                 continue;
             }
             float t1 = (c[k] - BOX_HALF - p[k]) / d[k], t2 = (c[k] + BOX_HALF - p[k]) / d[k];
             lo = fmaxf(lo, fminf(t1, t2));
             hi = fminf(hi, fmaxf(t1, t2));
         }
-        if (lo > hi) return 0;                            /* misses the box corner */
-        add_seg(st[2], st[3], x + dx * lo, z + dz * lo, r, g, b);
-        return 1;
+        if (lo > hi) return GO_ON;                        /* misses the box corner */
+        segment_to(b, b->x + b->dx * lo, b->z + b->dz * lo);
+        return STOP;
     }
-    float tq = fmaxf((ccx - x) * dx + (ccz - z) * dz, 0);   /* point closest to the cell centre */
-    qx = x + dx * tq; qz = z + dz * tq;
-    if ((qx - ccx) * (qx - ccx) + (qz - ccz) * (qz - ccz) > OBJ_REACH * OBJ_REACH) return 0;
-    add_seg(st[2], st[3], qx, qz, r, g, b);
-    if (o->kind == O_LIFT) {                              /* light lift: same point and direction, other height */
-        o->got[0] += r; o->got[1] += g; o->got[2] += b;   /* the renderer lights its core with this */
-        if (++*hops > MAX_HOP) return 1;
-        s_layer ^= 1;
-        st[0] = st[2] = qx; st[1] = st[3] = qz;
-        return 2;
-    }
+
+    float tq = fmaxf((ccx - b->x) * b->dx + (ccz - b->z) * b->dz, 0);   /* the point closest to the cell centre */
+    float qx = b->x + b->dx * tq, qz = b->z + b->dz * tq;
+    if ((qx - ccx) * (qx - ccx) + (qz - ccz) * (qz - ccz) > OBJ_REACH * OBJ_REACH) return GO_ON;
+    segment_to(b, qx, qz);
+
     if (o->kind == O_SENSOR) {
-        o->got[0] += r; o->got[1] += g; o->got[2] += b;
-        return 1;
+        o->got[0] += b->r;
+        o->got[1] += b->g;
+        o->got[2] += b->b;
+        return STOP;
     }
-    const Obj *to = other_portal(o);                      /* portal: continue from the same relative point of the paired portal, same direction */
-    if (!to || ++*hops > MAX_HOP) return 1;
-    st[0] = st[2] = (float)to->x + 0.5f + (qx - ccx);
-    st[1] = st[3] = (float)to->z + 0.5f + (qz - ccz);
-    cell[0] = to->x; cell[1] = to->z;
-    return 2;
+    if (o->kind == O_LIFT) {                              /* same point and direction, the other height */
+        o->got[0] += b->r;                                /* the renderer lights the tube's core with this */
+        o->got[1] += b->g;
+        o->got[2] += b->b;
+        if (++b->hops > MAX_HOP) return STOP;
+        s_layer ^= 1;
+        restart_at(b, qx, qz);
+        b->n = 1.0f;
+        return GO_ON;
+    }
+    /* portal: go on from the same relative point of the paired portal, in the same direction */
+    const Obj *to = other_portal(o);
+    if (!to || ++b->hops > MAX_HOP) return STOP;
+    restart_at(b, (float)to->x + 0.5f + (qx - ccx), (float)to->z + 0.5f + (qz - ccz));
+    b->cx = to->x;
+    b->cz = to->z;
+    b->n = 1.0f;
+    return GO_ON;
 }
 
-/* follow one beam cell by cell; recurse only where it splits */
+/* where the beam meets a mirror's plane (through the cell centre) inside this cell and within the panel;
+ * 0 if it misses */
+static int mirror_contact(const Beam *b, const Obj *o, float *qx, float *qz)
+{
+    float ccx = (float)b->cx + 0.5f, ccz = (float)b->cz + 0.5f;
+    float a = (float)o->rot * PI / 8, mx = cosf(a), mz = sinf(a);   /* along the panel */
+    float dn = b->dx * -mz + b->dz * mx;
+    if (fabsf(dn) < 1e-3f) return 0;                      /* parallel to the panel: passes by */
+    float t = ((ccx - b->x) * -mz + (ccz - b->z) * mx) / dn;
+    float px = b->x + b->dx * t, pz = b->z + b->dz * t;
+    float leave = fminf(to_cell_edge(b->x, b->cx, b->dx), to_cell_edge(b->z, b->cz, b->dz));
+    if (t < 0 || t > leave || fabsf((px - ccx) * mx + (pz - ccz) * mz) > MIRROR_HALF) return 0;
+    *qx = px;
+    *qz = pz;
+    return 1;
+}
+
+/* where the beam passes closest to the object's centre, if close enough to touch it; 0 if it grazes past */
+static int centre_contact(const Beam *b, const Obj *o, float *qx, float *qz)
+{
+    float ccx = (float)b->cx + 0.5f, ccz = (float)b->cz + 0.5f;
+    float t = fmaxf((ccx - b->x) * b->dx + (ccz - b->z) * b->dz, 0);
+    *qx = b->x + b->dx * t;
+    *qz = b->z + b->dz * t;
+    float miss = sqrtf((*qx - ccx) * (*qx - ccx) + (*qz - ccz) * (*qz - ccz));
+    return miss <= (o->kind == O_PRISM ? PRISM_REACH : OBJ_REACH);
+}
+
+static void beam(float x, float z, float dx, float dz, float r, float g, float b, int depth);
+
+/* mirror: reflect (r = d - 2(d.n)n). Half mirror: half reflects as a new beam, half goes on */
+static void meet_mirror(Beam *b, const Obj *o, float qx, float qz)
+{
+    float a = (float)o->rot * PI / 8;
+    float nnx = -sinf(a), nnz = cosf(a);                  /* the panel's normal */
+    float dn = b->dx * nnx + b->dz * nnz;
+    float rdx = b->dx - 2 * dn * nnx, rdz = b->dz - 2 * dn * nnz;
+    segment_to(b, qx, qz);
+    if (o->kind == O_SPLIT) {
+        int layer = s_layer;
+        beam(qx, qz, rdx, rdz, b->r * 0.5f, b->g * 0.5f, b->b * 0.5f, b->depth + 1);
+        s_layer = layer;
+        b->r *= 0.5f;
+        b->g *= 0.5f;
+        b->b *= 0.5f;
+    } else {
+        b->dx = rdx;
+        b->dz = rdz;
+    }
+    restart_at(b, qx, qz);
+}
+
+/* prism: red bends 45 degrees left and blue 45 degrees right as new beams; green goes on. STOP if no green */
+static int meet_prism(Beam *b, float qx, float qz)
+{
+    segment_to(b, qx, qz);
+    int layer = s_layer;                                  /* the split beams start at this height */
+    if (b->r > 0.02f) {
+        float ex = b->dx, ez = b->dz;
+        rot2(&ex, &ez, PI / 4);
+        beam(qx, qz, ex, ez, b->r, 0, 0, b->depth + 1);
+        s_layer = layer;
+    }
+    if (b->b > 0.02f) {
+        float ex = b->dx, ez = b->dz;
+        rot2(&ex, &ez, -PI / 4);
+        beam(qx, qz, ex, ez, 0, 0, b->b, b->depth + 1);
+        s_layer = layer;
+    }
+    if (b->g <= 0.02f) return STOP;
+    b->r = b->b = 0;
+    restart_at(b, qx, qz);
+    return GO_ON;
+}
+
+/* an emitter, crystal, filter, mirror, half mirror or prism in the cell */
+static int meet_optic(Beam *b, Obj *o)
+{
+    float qx, qz;
+    int flat = o->kind == O_MIRROR || o->kind == O_SPLIT;
+    int touches = flat ? mirror_contact(b, o, &qx, &qz) : centre_contact(b, o, &qx, &qz);
+    if (!touches) return GO_ON;
+    switch (o->kind) {
+    case O_EMIT:                                          /* another emitter's body stops it */
+        segment_to(b, qx, qz);
+        return STOP;
+    case O_CRYSTAL:
+        segment_to(b, qx, qz);
+        o->got[0] += b->r;
+        o->got[1] += b->g;
+        o->got[2] += b->b;
+        return STOP;
+    case O_FILTER:                                        /* only its own colour goes on */
+        segment_to(b, qx, qz);
+        b->r *= o->col[0];
+        b->g *= o->col[1];
+        b->b *= o->col[2];
+        if (b->r + b->g + b->b < 0.05f) return STOP;
+        restart_at(b, qx, qz);
+        return GO_ON;
+    case O_MIRROR:
+    case O_SPLIT:
+        meet_mirror(b, o, qx, qz);
+        return GO_ON;
+    case O_PRISM:
+        return meet_prism(b, qx, qz);
+    }
+    return GO_ON;
+}
+
+static int meet_object(Beam *b, Obj *o)
+{
+    if (s_layer && o->kind != O_LIFT) return GO_ON;      /* high beams pass over every object but lifts */
+    if (o->kind >= O_SENSOR) return meet_device(b, o);   /* sensors, portals, boxes, lifts */
+    return meet_optic(b, o);
+}
+
+/* follow one beam cell by cell from (x, z); recurse only where it splits */
 static void beam(float x, float z, float dx, float dz, float r, float g, float b, int depth)
 {
     if (depth > 28 || r + g + b < 0.05f || g_nseg >= MAXSEG) return;
-    float sx = x, sz = z;
-    int cx = (int)floorf(x), cz = (int)floorf(z);
-    float nm = is_glass(cx, cz) ? 1.5f : 1.0f;
-    int hops = 0;
-    for (int it = 0; it < 400; it++) {
-        float tx = dx > 1e-6f ? ((float)cx + 1 - x) / dx : dx < -1e-6f ? ((float)cx - x) / dx : 1e30f;
-        float tz = dz > 1e-6f ? ((float)cz + 1 - z) / dz : dz < -1e-6f ? ((float)cz - z) / dz : 1e30f;
-        /* a beam passing exactly through a cell corner (a diagonal beam) goes straight to the diagonal cell
-         * instead of through a side cell, so it never clips an object or glass in a side cell at the corner */
-        int corner = fabsf(tx - tz) < 1e-4f && tx < 1e29f;
-        int axis = corner ? 2 : tx < tz ? 0 : 1;
-        float t = axis == 1 ? tz : tx;
-        float bx = x + dx * t, bz = z + dz * t;
-        int sxs = dx > 0 ? 1 : -1, szs = dz > 0 ? 1 : -1;
-        int nx = cx + (axis != 1 ? sxs : 0), nz = cz + (axis != 0 ? szs : 0);
-        if (corner) { bx = (float)(dx > 0 ? cx + 1 : cx); bz = (float)(dz > 0 ? cz + 1 : cz); }
-        if (!s_layer) {                                   /* blocked by a player body (circle of radius PR): cut at the nearest body; high beams pass over heads */
-            float hit = -1;
-            for (int i = 0; i < g_nbody; i++) {
-                float fx = x - g_body[i].x, fz = z - g_body[i].z, bb = fx * dx + fz * dz, cc = fx * fx + fz * fz - PR * PR, disc = bb * bb - cc;
-                if (cc > 0 && disc > 0) {
-                    float th = -bb - sqrtf(disc);
-                    if (th >= 0 && th <= t && (hit < 0 || th < hit)) hit = th;
-                }
-            }
-            if (hit >= 0) { add_seg(sx, sz, x + dx * hit, z + dz * hit, r, g, b); return; }
-        }
-        if (beam_blocked(nx, nz) || (corner && beam_blocked(cx + sxs, cz) && beam_blocked(cx, cz + szs))) {
-            add_seg(sx, sz, bx, bz, r, g, b);             /* a wall, or the gap between two wall corners */
-            return;
-        }
+    Beam bm = { x, z, dx, dz, r, g, b, x, z, (int)floorf(x), (int)floorf(z), 1.0f, 0, depth };
+    bm.n = is_glass(bm.cx, bm.cz) ? 1.5f : 1.0f;
 
-        float n2 = is_glass(nx, nz) ? 1.5f : 1.0f;
-        if (n2 != nm) {                                   /* glass boundary: Snell's law, total internal reflection past the critical angle */
-            float ux = axis != 1 ? (dx > 0 ? -1.f : 1.f) : 0, uz = axis != 0 ? (dz > 0 ? -1.f : 1.f) : 0;
-            if (corner) { ux *= 0.70710678f; uz *= 0.70710678f; }   /* entering through a corner counts as a diagonal face */
-            float eta = nm / n2, cosi = -(dx * ux + dz * uz), k = 1 - eta * eta * (1 - cosi * cosi);
-            add_seg(sx, sz, bx, bz, r, g, b);
-            sx = bx; sz = bz;
-            if (k < 0) {
-                dx += 2 * cosi * ux; dz += 2 * cosi * uz;
-                x = bx - ux * 1e-4f; z = bz - uz * 1e-4f;
-                continue;
-            }
-            float ndx = eta * dx + (eta * cosi - sqrtf(k)) * ux, ndz = eta * dz + (eta * cosi - sqrtf(k)) * uz;
-            float l = sqrtf(ndx * ndx + ndz * ndz);
-            dx = ndx / l; dz = ndz / l;
-            nm = n2;
-            r *= 0.96f; g *= 0.96f; b *= 0.96f;
+    for (int step = 0; step < 400; step++) {
+        Crossing c = next_crossing(&bm);
+        float body = body_in_the_way(&bm, c.t);
+        if (body >= 0) {                                  /* a player's body takes the light */
+            segment_to(&bm, bm.x + bm.dx * body, bm.z + bm.dz * body);
+            return;
         }
-        x = bx; z = bz; cx = nx; cz = nz;
+        if (crossing_blocked(&bm, &c)) {
+            segment_to(&bm, c.bx, c.bz);
+            return;
+        }
+        float n2 = is_glass(c.nx, c.nz) ? 1.5f : 1.0f;
+        if (n2 != bm.n && cross_glass_boundary(&bm, &c, n2)) continue;   /* reflected inside the glass */
 
-        int oi = g_objat[cz][cx];
-        if (!oi) continue;
-        Obj *o = &g_obj[oi - 1];
-        if (s_layer && o->kind != O_LIFT) continue;      /* high beams pass over every object but lifts */
-        if (o->kind >= O_SENSOR) {                        /* sensors, portals, boxes, lifts */
-            float st[4] = { x, z, sx, sz };
-            int cell[2] = { cx, cz }, k = new_device(o, st, cell, dx, dz, r, g, b, &hops);
-            if (k == 1) return;
-            if (k == 2) { x = st[0]; z = st[1]; sx = st[2]; sz = st[3]; cx = cell[0]; cz = cell[1]; nm = 1.0f; }
-            continue;
-        }
-        /* react only where the light meets the object's real shape:
-         * for mirrors and half mirrors the point on the mirror plane (through the cell centre), otherwise the point closest to the cell centre */
-        float ccx = (float)cx + 0.5f, ccz = (float)cz + 0.5f;
-        float tq = (ccx - x) * dx + (ccz - z) * dz;
-        if (tq < 0) tq = 0;
-        float qx = x + dx * tq, qz = z + dz * tq;
-        float miss = sqrtf((qx - ccx) * (qx - ccx) + (qz - ccz) * (qz - ccz));   /* how far the light passes from the centre */
-        if (o->kind == O_MIRROR || o->kind == O_SPLIT) {
-            float a = (float)o->rot * PI / 8, mx = cosf(a), mz = sinf(a), dn = dx * -mz + dz * mx;
-            if (fabsf(dn) < 1e-3f) continue;              /* parallel to the mirror: passes by */
-            float tm = ((ccx - x) * -mz + (ccz - z) * mx) / dn;
-            float px = x + dx * tm, pz = z + dz * tm;
-            float ex = dx > 1e-6f ? ((float)cx + 1 - x) / dx : dx < -1e-6f ? ((float)cx - x) / dx : 1e30f;
-            float ez = dz > 1e-6f ? ((float)cz + 1 - z) / dz : dz < -1e-6f ? ((float)cz - z) / dz : 1e30f;
-            if (tm < 0 || tm > fminf(ex, ez) || fabsf((px - ccx) * mx + (pz - ccz) * mz) > MIRROR_HALF) continue;   /* misses the panel */
-            qx = px; qz = pz;
-        } else if (miss > (o->kind == O_PRISM ? PRISM_REACH : OBJ_REACH)) {
-            continue;                                     /* grazes past the object */
-        }
-        switch (o->kind) {
-        case O_EMIT:
-            add_seg(sx, sz, qx, qz, r, g, b);
-            return;
-        case O_CRYSTAL:
-            add_seg(sx, sz, qx, qz, r, g, b);
-            o->got[0] += r; o->got[1] += g; o->got[2] += b;
-            return;
-        case O_FILTER: {
-            add_seg(sx, sz, qx, qz, r, g, b);
-            r *= o->col[0]; g *= o->col[1]; b *= o->col[2];
-            if (r + g + b < 0.05f) return;
-            sx = x = qx; sz = z = qz;
-            break;
-        }
-        case O_MIRROR:
-        case O_SPLIT: {
-            float a = (float)o->rot * PI / 8, nnx = -sinf(a), nnz = cosf(a), dn = dx * nnx + dz * nnz;
-            add_seg(sx, sz, qx, qz, r, g, b);
-            float rdx = dx - 2 * dn * nnx, rdz = dz - 2 * dn * nnz;
-            if (o->kind == O_SPLIT) {                     /* half reflected, half passes through */
-                int l = s_layer;
-                beam(qx, qz, rdx, rdz, r * 0.5f, g * 0.5f, b * 0.5f, depth + 1);
-                s_layer = l;
-                r *= 0.5f; g *= 0.5f; b *= 0.5f;
-            } else {
-                dx = rdx; dz = rdz;
-            }
-            sx = x = qx; sz = z = qz;
-            break;
-        }
-        case O_PRISM: {                                   /* dispersion: red bends left, blue bends right */
-            add_seg(sx, sz, qx, qz, r, g, b);
-            int l = s_layer;                              /* split beams start at this height; restore it after each */
-            if (r > 0.02f) { float ex = dx, ez = dz; rot2(&ex, &ez, PI / 4); beam(qx, qz, ex, ez, r, 0, 0, depth + 1); s_layer = l; }
-            if (b > 0.02f) { float ex = dx, ez = dz; rot2(&ex, &ez, -PI / 4); beam(qx, qz, ex, ez, 0, 0, b, depth + 1); s_layer = l; }
-            if (g <= 0.02f) return;
-            r = b = 0;
-            sx = x = qx; sz = z = qz;
-            break;
-        }
-        }
+        bm.x = c.bx;
+        bm.z = c.bz;
+        bm.cx = c.nx;
+        bm.cz = c.nz;
+        int oi = g_objat[bm.cz][bm.cx];
+        if (oi && meet_object(&bm, &g_obj[oi - 1]) == STOP) return;
     }
-    add_seg(sx, sz, x, z, r, g, b);
+    segment_to(&bm, bm.x, bm.z);
 }
 
 static int crystal_ok(const Obj *o)
@@ -244,7 +403,8 @@ int optics_simulate(const Body *bodies, int nbody)
             Obj *o = &g_obj[i];
             s_layer = 0;                                  /* emitters shoot low beams */
             float dx = cosf((float)o->rot * PI / 4), dz = sinf((float)o->rot * PI / 4);
-            beam((float)o->x + 0.5f + dx * 0.3f, (float)o->z + 0.5f + dz * 0.3f, dx, dz, o->col[0], o->col[1], o->col[2], 0);
+            float x = (float)o->x + 0.5f + dx * 0.3f, z = (float)o->z + 0.5f + dz * 0.3f;   /* from the nozzle */
+            beam(x, z, dx, dz, o->col[0], o->col[1], o->col[2], 0);
         }
     int all = 1, n = 0;
     for (int i = 0; i < g_nobj; i++)

@@ -19,13 +19,13 @@
 static struct {
     int on, n, i, level, tx, tz;         /* tx, tz: the cell it points at */
     float x, z, yaw, bob;
-    signed char px[RW * RD], pz[RW * RD];
+    signed char px[ROOM_W * ROOM_D], pz[ROOM_W * ROOM_D];
     int prev_hint_t;
 } s_guide;
 
 static int guide_walkable(int x, int z)
 {
-    if ((unsigned)x >= RW || (unsigned)z >= RD || g_objat[z][x]) return 0;
+    if ((unsigned)x >= ROOM_W || (unsigned)z >= ROOM_D || g_objat[z][x]) return 0;
     int f = g_blk[0][z][x];
     return (f == B_FLOOR || f == B_PLATE || f == B_PLATE_ON) && g_blk[1][z][x] == B_AIR;
 }
@@ -42,33 +42,46 @@ static int guide_goal(int x, int z)
 static void guide_start(const Player *me)
 {
     s_guide.on = 0;
-    if (me->hint_obj >= 0 && me->hint_obj < g_nobj && !g_obj[me->hint_obj].held) { s_guide.tx = g_obj[me->hint_obj].x; s_guide.tz = g_obj[me->hint_obj].z; }
-    else if (me->hint_x >= 0) { s_guide.tx = me->hint_x; s_guide.tz = me->hint_z; }
-    else return;                                          /* a text-only hint: nothing to point at */
+    if (me->hint_obj >= 0 && me->hint_obj < g_nobj && !g_obj[me->hint_obj].held) {
+        s_guide.tx = g_obj[me->hint_obj].x;               /* go to the marked object */
+        s_guide.tz = g_obj[me->hint_obj].z;
+    } else if (me->hint_x >= 0) {                         /* or to the marked cell */
+        s_guide.tx = me->hint_x;
+        s_guide.tz = me->hint_z;
+    } else {
+        return;                                           /* a text-only hint: nothing to point at */
+    }
     /* breadth-first search over floor cells from the player's cell */
-    static short prev[RD][RW];
-    int qx[RW * RD], qz[RW * RD], head = 0, tail = 0, sx = (int)floorf(me->x), sz = (int)floorf(me->z), gx = -1, gz = -1;
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) prev[z][x] = -1;
-    if ((unsigned)sx < RW && (unsigned)sz < RD) { prev[sz][sx] = (short)(sz * RW + sx); qx[tail] = sx; qz[tail++] = sz; }
+    static short prev[ROOM_D][ROOM_W];
+    int qx[ROOM_W * ROOM_D], qz[ROOM_W * ROOM_D], head = 0, tail = 0;   /* the queue of cells to visit */
+    int sx = (int)floorf(me->x), sz = (int)floorf(me->z);                /* start: the player's cell */
+    int gx = -1, gz = -1;                                                /* goal found */
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) prev[z][x] = -1;
+    if ((unsigned)sx < ROOM_W && (unsigned)sz < ROOM_D) {
+        prev[sz][sx] = (short)(sz * ROOM_W + sx);
+        qx[tail] = sx;
+        qz[tail++] = sz;
+    }
     while (head < tail && gx < 0) {
         int x = qx[head], z = qz[head++];
         if (guide_goal(x, z)) { gx = x; gz = z; break; }
         static const int D[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
         for (int k = 0; k < 4; k++) {
             int nx = x + D[k][0], nz = z + D[k][1];
-            if ((unsigned)nx >= RW || (unsigned)nz >= RD || prev[nz][nx] >= 0 || !guide_walkable(nx, nz)) continue;
-            prev[nz][nx] = (short)(z * RW + x);
+            if ((unsigned)nx >= ROOM_W || (unsigned)nz >= ROOM_D) continue;
+            if (prev[nz][nx] >= 0 || !guide_walkable(nx, nz)) continue;
+            prev[nz][nx] = (short)(z * ROOM_W + x);
             qx[tail] = nx; qz[tail++] = nz;
         }
     }
     s_guide.n = s_guide.i = 0;
     if (gx >= 0) {                                        /* walk the path back from the goal */
-        int len = 0, c = gz * RW + gx;
-        while (c != sz * RW + sx && len < RW * RD) {
-            s_guide.px[len] = (signed char)(c % RW);
-            s_guide.pz[len++] = (signed char)(c / RW);
-            c = prev[c / RW][c % RW];
+        int len = 0, c = gz * ROOM_W + gx;
+        while (c != sz * ROOM_W + sx && len < ROOM_W * ROOM_D) {
+            s_guide.px[len] = (signed char)(c % ROOM_W);
+            s_guide.pz[len++] = (signed char)(c / ROOM_W);
+            c = prev[c / ROOM_W][c % ROOM_W];
         }
         for (int i = 0; i < len / 2; i++) {               /* reverse: start -> goal */
             signed char t = s_guide.px[i]; s_guide.px[i] = s_guide.px[len - 1 - i]; s_guide.px[len - 1 - i] = t;
@@ -76,7 +89,8 @@ static void guide_start(const Player *me)
         }
         s_guide.n = len;
         s_guide.x = me->x; s_guide.z = me->z;
-    } else {                                              /* unreachable (the other half of a split room): appear next to it */
+    } else {
+        /* unreachable (the other half of a split room): appear next to it */
         for (int z = s_guide.tz - 1; z <= s_guide.tz + 1 && gx < 0; z++)
             for (int x = s_guide.tx - 1; x <= s_guide.tx + 1 && gx < 0; x++)
                 if (guide_goal(x, z)) { gx = x; gz = z; }
@@ -98,7 +112,8 @@ void guide_tick(float dt)
     s_guide.bob += dt;
     float step = GUIDE_SPEED * dt;
     while (step > 0 && s_guide.i < s_guide.n) {           /* follow the path through cell centres */
-        float cx = (float)s_guide.px[s_guide.i] + 0.5f - s_guide.x, cz = (float)s_guide.pz[s_guide.i] + 0.5f - s_guide.z;
+        float cx = (float)s_guide.px[s_guide.i] + 0.5f - s_guide.x;   /* to the next cell centre */
+        float cz = (float)s_guide.pz[s_guide.i] + 0.5f - s_guide.z;
         float d = sqrtf(cx * cx + cz * cz);
         if (d <= step) { s_guide.x += cx; s_guide.z += cz; step -= d; s_guide.i++; continue; }
         s_guide.x += cx / d * step; s_guide.z += cz / d * step;
@@ -114,6 +129,7 @@ void guide_tick(float dt)
 int guide_body(Body *b)
 {
     if (!s_guide.on) return 0;
-    *b = (Body){ s_guide.x, s_guide.z, BODY_GUIDE, 0.15f + 0.07f * sinf(s_guide.bob * 4) };   /* floats and bobs a little */
+    /* floats and bobs a little */
+    *b = (Body){ s_guide.x, s_guide.z, BODY_GUIDE, 0.15f + 0.07f * sinf(s_guide.bob * 4) };
     return 1;
 }

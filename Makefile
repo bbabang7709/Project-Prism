@@ -19,7 +19,8 @@ build/%.o: src/%.c
 -include $(OBJS:.o=.d)
 
 # Compare with the build of a reference commit (REF, default: the last commit) and check that every room solves.
-#   make test               do uncommitted changes change the results?
+#   make test               do uncommitted changes change the results? (images may differ by rounding noise)
+#   make test STRICT=1      images must be byte-identical
 #   make test REF=f95e08b   compare with the original prototype (first commit)
 REF ?= HEAD
 
@@ -28,7 +29,7 @@ HAVE_REF := $(shell git -c safe.directory='*' rev-parse --verify -q '$(REF)^{com
 
 ifeq ($(HAVE_REF),yes)
 test: prism ref tests/out/baseline
-	tests/out/baseline tests/out/refsrc/prism
+	tests/out/baseline $(if $(STRICT),--exact) tests/out/refsrc/prism
 else
 test: check
 endif
@@ -44,6 +45,14 @@ ref:
 	$(MAKE) -s -C tests/out/refsrc prism
 
 tests/out/baseline: tests/baseline.c
+	@mkdir -p $(dir $@)
+	$(CC) -Wall -Wextra -O2 -o $@ $<
+
+# Formatting rules of docs/STYLE.md: line width (120 columns), tabs, spaces at the end of a line
+style: tests/out/style
+	tests/out/style
+
+tests/out/style: tests/style.c
 	@mkdir -p $(dir $@)
 	$(CC) -Wall -Wextra -O2 -o $@ $<
 
@@ -73,4 +82,4 @@ tools/mouselock.exe: tools/mouselock.c
 clean:
 	rm -rf build build-san prism prism-san tests/out
 
-.PHONY: all test check ref sanitize winhelper clean
+.PHONY: all test check style ref sanitize winhelper clean

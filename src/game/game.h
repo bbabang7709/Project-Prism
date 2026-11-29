@@ -33,7 +33,8 @@ typedef struct {
     float x, z, yaw, pitch;             /* position and view direction */
     float y, vy;                        /* jump height above the floor and vertical speed */
     int fp;                             /* 1: first person, 0: top-down (aiming works differently) */
-    float walk_yaw;                     /* top-down: the direction walking is relative to (that player's camera angle) */
+    /* top-down: the direction walking is relative to (that player's camera angle) */
+    float walk_yaw;
     unsigned keys;                      /* keys held, K_* */
     int carry;                          /* object being carried (-1 = none) */
     int tobj, tx, tz;                   /* object aimed at, cell to place on (-1 = none) */
@@ -60,23 +61,28 @@ extern int g_record;                    /* 1: record solved rooms in the progres
 
 void game_reset(void);                  /* new game: players, camera and records back to their starting values */
 
-void game_init(int level);              /* build room number level (from 0), put player 0 on the start cell, compute the light */
+/* build room number level (from 0), put player 0 on the start cell, compute the light */
+void game_init(int level);
 void game_simulate(void);               /* light -> doors */
 extern int g_sim_us;                    /* time of the last game_simulate (light + plates + door), microseconds */
-int game_solve(void);                   /* try every mirror angle to find a solution */
-#define SOLVE_MAX_MIRRORS 8             /* game_solve turns at most this many mirrors (8^8 settings) */
-void game_solve_setup(void);            /* before solving, apply the level's stand (someone standing) and move (objects moved) lines */
 void game_find_target(int p);           /* recompute the object player p aims at and the cell to place on */
 void game_message(int p, const char *fmt, ...) __attribute__((format(printf, 2, 3)));   /* p < 0: everyone */
+int game_body_on_cell(const Player *p, int x, int z);   /* does player p's body (a circle) overlap cell (x, z) */
+/* the Korean particle after an object kind's name: a ("을", "은", "이") after a final consonant,
+ * else b ("를", "는", "가") */
+const char *kind_josa(int kind, const char *a, const char *b);
 
 void game_join(int p);                  /* a player joined slot p (stands next to the start cell) */
 void game_leave(int p);                 /* player p left (whatever they carried is put down there) */
 
 void game_action(int p, int act);       /* player p's action ACT_* */
 void game_view_key(int vk);             /* this terminal's view and camera keys (Tab, arrows, +/-) */
-unsigned game_local_keys(void);         /* keys held on this terminal -> K_* (including the mouse-lock helper's key state) */
-void game_mouse_look(float dx, float dy);   /* first person: turn the view by mouse motion (radians). dx > 0 right, dy > 0 down */
-extern int g_look_local;                /* 1: this terminal's mouse sets my view (a joiner then ignores the view the host sends back) */
+/* keys held on this terminal -> K_* (including the mouse-lock helper's key state) */
+unsigned game_local_keys(void);
+/* first person: turn the view by mouse motion (radians). dx > 0 right, dy > 0 down */
+void game_mouse_look(float dx, float dy);
+/* 1: this terminal's mouse sets my view (a joiner then ignores the view the host sends back) */
+extern int g_look_local;
 void game_tick(float dt);               /* every player walks and aims, messages count down (solo / host) */
 void game_local_tick(void);             /* this terminal's camera follow and message time (joiner) */
 

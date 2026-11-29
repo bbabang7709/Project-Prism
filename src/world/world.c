@@ -11,20 +11,22 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-const char *KIND_NAME[] = { "", "광원", "거울", "반투명 거울", "프리즘", "필터", "수정", "감지기", "순간이동 고리", "상자", "빛 승강기" };
+const char *KIND_NAME[] = {
+    "", "광원", "거울", "반투명 거울", "프리즘", "필터", "수정", "감지기", "순간이동 고리", "상자", "빛 승강기",
+};
 
 const float CHAN_COL[4][3] = { { 0.45f, 1, 0.8f }, { 1, 0.55f, 0.15f }, { 0.95f, 0.35f, 0.85f }, { 0.35f, 0.65f, 1 } };
 
 Level g_levels[MAXLEVEL];
 int g_nlevels, g_cur_level;
 
-uint8_t g_blk[RH][RD][RW];
+uint8_t g_blk[ROOM_H][ROOM_D][ROOM_W];
 Obj g_obj[MAXOBJ];
-int g_nobj, g_objat[RD][RW];
+int g_nobj, g_objat[ROOM_D][ROOM_W];
 
 /* ---------- built-in room (when there are no level files) ---------- */
 
-static const char *BUILTIN_MAP[RD] = {
+static const char *BUILTIN_MAP[ROOM_D] = {
     "################",
     "#..............#",
     "#.....M...b..B.#",
@@ -44,7 +46,7 @@ void world_use_builtin(void)
     Level *lv = &g_levels[0];
     memset(lv, 0, sizeof *lv);
     snprintf(lv->name, sizeof lv->name, "빛의 신전");
-    for (int z = 0; z < RD; z++) memcpy(lv->map[z], BUILTIN_MAP[z], RW + 1);
+    for (int z = 0; z < ROOM_D; z++) memcpy(lv->map[z], BUILTIN_MAP[z], ROOM_W + 1);
     lv->rot[2][6] = 2;                                    /* starting angles that leave it unsolved */
     lv->rot[8][6] = 4;
     lv->rot[8][10] = 0;
@@ -61,15 +63,21 @@ static const char OBJ_CHARS[] = "EPMSbrRGBYCVWOTKU";
 /* crystals: R G B Y, C (cyan = green + blue), V (violet/magenta = red + blue), W (white = all three) */
 static int is_crystal(char c) { return c && strchr("RGBYCVW", c) != NULL; }
 
-static int fail(char *err, size_t errlen, const char *file, int line, const char *fmt, ...)
+static int vfail(char *err, size_t errlen, const char *file, int line, const char *fmt, va_list ap)
 {
     char msg[160];
-    va_list ap;
-    va_start(ap, fmt);
     vsnprintf(msg, sizeof msg, fmt, ap);
-    va_end(ap);
     if (line > 0) snprintf(err, errlen, "%s:%d: %s", file, line, msg);
     else snprintf(err, errlen, "%s: %s", file, msg);
+    return -1;
+}
+
+static int fail(char *err, size_t errlen, const char *file, int line, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vfail(err, errlen, file, line, fmt, ap);
+    va_end(ap);
     return -1;
 }
 
@@ -97,132 +105,328 @@ static char *slurp(const char *path, char *err, size_t errlen)
     return buf;
 }
 
+/* a rot or link line: its cell and value, kept until the map has been read */
+typedef struct { int x, z, value, line; } CellLine;
+
+typedef struct {
+    const char *path;
+    char *err;
+    size_t errlen;
+    Level *lv;
+    int line;                           /* number of the line being read */
+    int rows;                           /* map rows read so far (-1: the map line has not come yet) */
+    int seen_item;                      /* an item was read: comments after it are not the description */
+    int nobj, nemit, ncrystal, nportal; /* counted from the map */
+    CellLine rots[MAXOBJ * 2], links[ROOM_W * ROOM_D];
+    int nrots, nlinks;
+} Parser;
+
+/* an error on the line being read */
+static int bad_line(Parser *p, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vfail(p->err, p->errlen, p->path, p->line, fmt, ap);
+    va_end(ap);
+    return -1;
+}
+
+/* an error about the whole file, or about line `line` read earlier (0: no line) */
+static int bad_level(Parser *p, int line, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vfail(p->err, p->errlen, p->path, line, fmt, ap);
+    va_end(ap);
+    return -1;
+}
+
+/* ---------- the lines ---------- */
+
+static int read_map_row(Parser *p, const char *line, size_t len)
+{
+    if ((int)len != ROOM_W) return bad_line(p, "지도 줄은 %d칸이어야 합니다 (지금 %zu칸)", ROOM_W, len);
+    for (int x = 0; x < ROOM_W; x++) {
+        char c = line[x];
+        if (!strchr(MAP_CHARS, c)) return bad_line(p, "알 수 없는 지도 글자 '%c' (%d번째 칸)", c, x);
+        if (!strchr(OBJ_CHARS, c)) continue;
+        p->nobj++;
+        p->nemit += c == 'E';
+        p->ncrystal += is_crystal(c);
+        p->nportal += c == 'T';
+    }
+    memcpy(p->lv->map[p->rows++], line, ROOM_W + 1);
+    return 0;
+}
+
+/* comment lines at the top describe the room; the editor writes them back */
+static void keep_note(Parser *p, const char *line, size_t len)
+{
+    char *note = p->lv->note;
+    size_t used = strlen(note);
+    if (used + len + 2 >= sizeof p->lv->note) return;
+    memcpy(note + used, line, len);
+    note[used + len] = '\n';
+    note[used + len + 1] = 0;
+}
+
+/* "x z F" with F one of E S W N */
+static int read_cell_facing(const char *arg, int *x, int *z, char *face)
+{
+    char f = 0;
+    int ok = sscanf(arg, "%d %d %c", x, z, &f) == 3 && f && strchr("ESWN", f);
+    *face = f;
+    return ok;
+}
+
+/* "x z v" with 0 <= v <= hi, kept in list (up to max lines) for after the map. word and form name it in errors */
+static int read_cell_value(Parser *p, const char *arg, CellLine *list, int *n, int max, int hi,
+                           const char *word, const char *form)
+{
+    if (*n >= max) return bad_line(p, "%s 줄이 너무 많습니다", word);
+    CellLine *c = &list[*n];
+    if (sscanf(arg, "%d %d %d", &c->x, &c->z, &c->value) != 3 || c->value < 0 || c->value > hi)
+        return bad_line(p, "%s는 \"%s\" 형식입니다", word, form);
+    c->line = p->line;
+    (*n)++;
+    return 0;
+}
+
+static int item_name(Parser *p, const char *arg)
+{
+    snprintf(p->lv->name, sizeof p->lv->name, "%.60s", arg);
+    return 0;
+}
+
+static int item_start(Parser *p, const char *arg)
+{
+    Level *lv = p->lv;
+    if (!read_cell_facing(arg, &lv->sx, &lv->sz, &lv->face))
+        return bad_line(p, "start는 \"start x z 방향(E S W N)\" 형식입니다");
+    return 0;
+}
+
+static int item_start2(Parser *p, const char *arg)
+{
+    Level *lv = p->lv;
+    lv->has_start2 = 1;
+    if (!read_cell_facing(arg, &lv->sx2, &lv->sz2, &lv->face2))
+        return bad_line(p, "start2는 \"start2 x z 방향(E S W N)\" 형식입니다");
+    return 0;
+}
+
+static int item_rot(Parser *p, const char *arg)
+{
+    int max = (int)(sizeof p->rots / sizeof p->rots[0]);
+    return read_cell_value(p, arg, p->rots, &p->nrots, max, 7, "rot", "rot x z 각도(0~7)");
+}
+
+static int item_link(Parser *p, const char *arg)
+{
+    int max = (int)(sizeof p->links / sizeof p->links[0]);
+    return read_cell_value(p, arg, p->links, &p->nlinks, max, 3, "link", "link x z 번호(0~3)");
+}
+
+/* for the solver: someone stands on this cell (twice: two people) */
+static int item_stand(Parser *p, const char *arg)
+{
+    Level *lv = p->lv;
+    if (lv->has_stand2) return bad_line(p, "stand는 두 줄까지입니다");
+    int *x = lv->has_stand ? &lv->stand2_x : &lv->stand_x, *z = lv->has_stand ? &lv->stand2_z : &lv->stand_z;
+    if (sscanf(arg, "%d %d", x, z) != 2) return bad_line(p, "stand는 \"stand x z\" 형식입니다");
+    if (lv->has_stand) lv->has_stand2 = 1;
+    else lv->has_stand = 1;
+    return 0;
+}
+
+static int item_tutorial(Parser *p, const char *arg)
+{
+    (void)arg;
+    p->lv->tutorial = 1;
+    return 0;
+}
+
+/* a two-player room; "coop x z" also tells the solver that someone stands there */
+static int item_coop(Parser *p, const char *arg)
+{
+    Level *lv = p->lv;
+    lv->coop = 1;
+    if (!arg[0]) return 0;
+    if (sscanf(arg, "%d %d", &lv->stand_x, &lv->stand_z) != 2)
+        return bad_line(p, "coop은 \"coop\"이나 \"coop x z\" 형식입니다");
+    lv->has_stand = 1;
+    return 0;
+}
+
+static int inside_room(int x, int z) { return x > 0 && z > 0 && x < ROOM_W - 1 && z < ROOM_D - 1; }
+
+/* for the solver: move the object at (x1, z1) to (x2, z2) first */
+static int item_move(Parser *p, const char *arg)
+{
+    Level *lv = p->lv;
+    int m[4];
+    if (lv->nmove >= 4) return bad_line(p, "move 줄은 4개까지입니다");
+    if (sscanf(arg, "%d %d %d %d", &m[0], &m[1], &m[2], &m[3]) != 4)
+        return bad_line(p, "move는 \"move x1 z1 x2 z2\" 형식입니다");
+    if (!inside_room(m[0], m[1]) || !inside_room(m[2], m[3])) return bad_line(p, "move의 칸이 방 안쪽이 아닙니다");
+    for (int k = 0; k < 4; k++) lv->move[lv->nmove][k] = (signed char)m[k];
+    lv->nmove++;
+    return 0;
+}
+
+static int item_map(Parser *p, const char *arg)
+{
+    (void)arg;
+    p->rows = 0;
+    return 0;
+}
+
+static const struct {
+    const char *word;
+    int (*read)(Parser *p, const char *arg);
+} ITEMS[] = {
+    { "name", item_name },   { "start", item_start }, { "start2", item_start2 },     { "rot", item_rot },
+    { "link", item_link },   { "stand", item_stand }, { "tutorial", item_tutorial }, { "coop", item_coop },
+    { "move", item_move },   { "map", item_map },
+};
+
+static int read_item(Parser *p, const char *line)
+{
+    char word[16];
+    int n = 0;
+    if (sscanf(line, "%15s %n", word, &n) != 1) return 0;
+    for (size_t i = 0; i < sizeof ITEMS / sizeof ITEMS[0]; i++)
+        if (!strcmp(word, ITEMS[i].word)) return ITEMS[i].read(p, line + n);
+    return bad_line(p, "알 수 없는 항목 '%s'", word);
+}
+
+/* one line of the file (line ends already cut off) */
+static int read_line(Parser *p, char *line)
+{
+    size_t len = strlen(line);
+    /* cut the line end (CRLF files); before the map also trailing spaces (map rows keep theirs: they are cells) */
+    while (len > 0) {
+        char last = line[len - 1];
+        if (last != '\r' && !(p->rows < 0 && (last == ' ' || last == '\t'))) break;
+        line[--len] = 0;
+    }
+    if (p->rows >= 0 && p->rows < ROOM_D) return read_map_row(p, line, len);
+    if (line[0] == '#' && p->rows < 0 && !p->seen_item) {
+        keep_note(p, line, len);
+        return 0;
+    }
+    if (len == 0 || line[0] == '#') return 0;
+    p->seen_item = 1;
+    if (p->rows >= ROOM_D) return bad_line(p, "지도 뒤에 내용이 더 있습니다");
+    return read_item(p, line);
+}
+
+/* ---------- checks after reading ---------- */
+
+static int check_counts(Parser *p)
+{
+    if (p->rows < ROOM_D)
+        return bad_level(p, 0, "지도가 %d줄이어야 합니다 (map 다음에 %d줄)", ROOM_D, p->rows < 0 ? 0 : p->rows);
+    if (p->nobj > MAXOBJ) return bad_level(p, 0, "물체가 너무 많습니다 (%d개, 최대 %d개)", p->nobj, MAXOBJ);
+    if (!p->nemit) return bad_level(p, 0, "광원(E)이 없습니다");
+    if (!p->ncrystal) return bad_level(p, 0, "수정(R G B Y)이 없습니다");
+    if (p->nportal != 0 && p->nportal != 2)
+        return bad_level(p, 0, "순간이동 고리(T)는 0개나 2개여야 합니다 (지금 %d개)", p->nportal);
+    return 0;
+}
+
+/* inside the walls, and floor or a plate (where someone can stand) */
+static int floor_or_plate(const Level *lv, int x, int z)
+{
+    return inside_room(x, z) && strchr("._", lv->map[z][x]);
+}
+
+/* start cells must be empty floor; stand cells floor or a plate */
+static int check_cells(Parser *p)
+{
+    const Level *lv = p->lv;
+    if (lv->sx < 0) return bad_level(p, 0, "start 줄이 없습니다");
+    if (!inside_room(lv->sx, lv->sz) || lv->map[lv->sz][lv->sx] != '.')
+        return bad_level(p, 0, "시작 칸 (%d, %d)이 빈 바닥이 아닙니다", lv->sx, lv->sz);
+    if (lv->has_stand2 && !floor_or_plate(lv, lv->stand2_x, lv->stand2_z))
+        return bad_level(p, 0, "두 번째 stand 칸 (%d, %d)이 바닥이나 발판이 아닙니다", lv->stand2_x, lv->stand2_z);
+    if (lv->has_start2 && (!inside_room(lv->sx2, lv->sz2) || lv->map[lv->sz2][lv->sx2] != '.'))
+        return bad_level(p, 0, "start2 칸 (%d, %d)이 빈 바닥이 아닙니다", lv->sx2, lv->sz2);
+    return 0;
+}
+
+static int in_grid(int x, int z) { return x >= 0 && z >= 0 && x < ROOM_W && z < ROOM_D; }
+
+/* link numbers go on plates, gates and sensors */
+static int apply_links(Parser *p)
+{
+    for (int i = 0; i < p->nlinks; i++) {
+        int x = p->links[i].x, z = p->links[i].z;
+        if (!in_grid(x, z) || !strchr("_=O", p->lv->map[z][x]))
+            return bad_level(p, p->links[i].line, "link의 칸 (%d, %d)이 발판·창살·감지기가 아닙니다", x, z);
+        p->lv->chan[z][x] = (signed char)p->links[i].value;
+    }
+    return 0;
+}
+
+/* starting angles go on objects */
+static int apply_rots(Parser *p)
+{
+    for (int i = 0; i < p->nrots; i++) {
+        int x = p->rots[i].x, z = p->rots[i].z;
+        if (!in_grid(x, z) || !strchr(OBJ_CHARS, p->lv->map[z][x]))
+            return bad_level(p, p->rots[i].line, "rot의 칸 (%d, %d)에 물체가 없습니다", x, z);
+        p->lv->rot[z][x] = (signed char)p->rots[i].value;
+    }
+    return 0;
+}
+
+static int check_stand(Parser *p)
+{
+    const Level *lv = p->lv;
+    if (lv->has_stand && !floor_or_plate(lv, lv->stand_x, lv->stand_z))
+        return bad_level(p, 0, "coop/stand 칸 (%d, %d)이 바닥이나 발판이 아닙니다", lv->stand_x, lv->stand_z);
+    return 0;
+}
+
+/* each move takes a movable object to empty floor or a plate */
+static int check_moves(Parser *p)
+{
+    const Level *lv = p->lv;
+    for (int i = 0; i < lv->nmove; i++) {
+        const signed char *m = lv->move[i];
+        if (!strchr("PMSbrKU", lv->map[m[1]][m[0]]) || !strchr("._", lv->map[m[3]][m[2]]))
+            return bad_level(p, 0, "move %d %d %d %d: 움직일 수 있는 물체를 빈 바닥이나 발판으로 옮겨야 합니다",
+                             m[0], m[1], m[2], m[3]);
+    }
+    return 0;
+}
+
 static int parse_level(const char *path, Level *lv, char *err, size_t errlen)
 {
     char *text = slurp(path, err, errlen);
     if (!text) return -1;
     memset(lv, 0, sizeof *lv);
     lv->sx = -1;
-    int rows = -1, rc = 0, lineno = 0, nobj = 0, nemit = 0, ncrystal = 0, nportal = 0, seen_item = 0;
-    struct { int x, z, r, line; } rots[MAXOBJ * 2], links[RW * RD];
-    int nrots = 0, nlinks = 0;
+    Parser p = { .path = path, .err = err, .errlen = errlen, .lv = lv, .rows = -1 };
+
     char *start = text;
     /* skip a UTF-8 BOM (Windows Notepad adds one); strncmp so short files are never read past their end */
     if (!strncmp(start, "\xEF\xBB\xBF", 3)) start += 3;
+    int rc = 0;
     for (char *line = start, *next; line && rc == 0; line = next) {
         next = strchr(line, '\n');
         if (next) *next++ = 0;
-        lineno++;
-        size_t len = strlen(line);
-        while (len > 0 && (line[len - 1] == '\r' || (rows < 0 && (line[len - 1] == ' ' || line[len - 1] == '\t')))) line[--len] = 0;
-        if (rows >= 0 && rows < RD) {                     /* map row */
-            if ((int)len != RW) { rc = fail(err, errlen, path, lineno, "지도 줄은 %d칸이어야 합니다 (지금 %zu칸)", RW, len); break; }
-            for (int x = 0; x < RW; x++) {
-                if (!strchr(MAP_CHARS, line[x])) { rc = fail(err, errlen, path, lineno, "알 수 없는 지도 글자 '%c' (%d번째 칸)", line[x], x); break; }
-                if (strchr(OBJ_CHARS, line[x])) {
-                    nobj++;
-                    nemit += line[x] == 'E';
-                    ncrystal += is_crystal(line[x]);
-                    nportal += line[x] == 'T';
-                }
-            }
-            memcpy(lv->map[rows++], line, RW + 1);
-            continue;
-        }
-        if (line[0] == '#' && rows < 0 && !seen_item) {   /* keep the description comment at the top (the editor writes it back) */
-            size_t used = strlen(lv->note);
-            if (used + len + 2 < sizeof lv->note) { memcpy(lv->note + used, line, len); lv->note[used + len] = '\n'; lv->note[used + len + 1] = 0; }
-            continue;
-        }
-        if (len == 0 || line[0] == '#') continue;
-        seen_item = 1;
-        if (rows >= RD) { rc = fail(err, errlen, path, lineno, "지도 뒤에 내용이 더 있습니다"); break; }
-        char word[16];
-        int n = 0;
-        if (sscanf(line, "%15s %n", word, &n) != 1) continue;
-        const char *arg = line + n;
-        if (!strcmp(word, "name")) snprintf(lv->name, sizeof lv->name, "%.60s", arg);
-        else if (!strcmp(word, "start")) {
-            char f = 0;
-            if (sscanf(arg, "%d %d %c", &lv->sx, &lv->sz, &f) != 3 || !strchr("ESWN", f) || !f)
-                rc = fail(err, errlen, path, lineno, "start는 \"start x z 방향(E S W N)\" 형식입니다");
-            lv->face = f;
-        } else if (!strcmp(word, "rot")) {
-            if (nrots >= (int)(sizeof rots / sizeof rots[0])) rc = fail(err, errlen, path, lineno, "rot 줄이 너무 많습니다");
-            else if (sscanf(arg, "%d %d %d", &rots[nrots].x, &rots[nrots].z, &rots[nrots].r) != 3 || rots[nrots].r < 0 || rots[nrots].r > 7)
-                rc = fail(err, errlen, path, lineno, "rot는 \"rot x z 각도(0~7)\" 형식입니다");
-            else rots[nrots++].line = lineno;
-        } else if (!strcmp(word, "stand")) {
-            int *px = lv->has_stand ? &lv->stand2_x : &lv->stand_x, *pz = lv->has_stand ? &lv->stand2_z : &lv->stand_z;
-            if (lv->has_stand2) rc = fail(err, errlen, path, lineno, "stand는 두 줄까지입니다");
-            else if (sscanf(arg, "%d %d", px, pz) != 2) rc = fail(err, errlen, path, lineno, "stand는 \"stand x z\" 형식입니다");
-            else if (lv->has_stand) lv->has_stand2 = 1;
-            else lv->has_stand = 1;
-        } else if (!strcmp(word, "tutorial")) {
-            lv->tutorial = 1;
-        } else if (!strcmp(word, "coop")) {
-            lv->coop = 1;
-            if (!arg[0]) continue;                        /* "coop" alone: a two-player room without a fixed cell */
-            if (sscanf(arg, "%d %d", &lv->stand_x, &lv->stand_z) != 2) rc = fail(err, errlen, path, lineno, "coop은 \"coop\"이나 \"coop x z\" 형식입니다");
-            lv->has_stand = 1;
-        } else if (!strcmp(word, "start2")) {
-            char f = 0;
-            if (sscanf(arg, "%d %d %c", &lv->sx2, &lv->sz2, &f) != 3 || !f || !strchr("ESWN", f))
-                rc = fail(err, errlen, path, lineno, "start2는 \"start2 x z 방향(E S W N)\" 형식입니다");
-            lv->face2 = f;
-            lv->has_start2 = 1;
-        } else if (!strcmp(word, "link")) {
-            if (nlinks >= (int)(sizeof links / sizeof links[0])) rc = fail(err, errlen, path, lineno, "link 줄이 너무 많습니다");
-            else if (sscanf(arg, "%d %d %d", &links[nlinks].x, &links[nlinks].z, &links[nlinks].r) != 3 || links[nlinks].r < 0 || links[nlinks].r > 3)
-                rc = fail(err, errlen, path, lineno, "link는 \"link x z 번호(0~3)\" 형식입니다");
-            else links[nlinks++].line = lineno;
-        } else if (!strcmp(word, "move")) {
-            int m[4];
-            if (lv->nmove >= 4) rc = fail(err, errlen, path, lineno, "move 줄은 4개까지입니다");
-            else if (sscanf(arg, "%d %d %d %d", &m[0], &m[1], &m[2], &m[3]) != 4) rc = fail(err, errlen, path, lineno, "move는 \"move x1 z1 x2 z2\" 형식입니다");
-            else if (m[0] <= 0 || m[1] <= 0 || m[2] <= 0 || m[3] <= 0 || m[0] >= RW - 1 || m[2] >= RW - 1 || m[1] >= RD - 1 || m[3] >= RD - 1)
-                rc = fail(err, errlen, path, lineno, "move의 칸이 방 안쪽이 아닙니다");
-            else for (int k = 0; k < 4; k++) lv->move[lv->nmove][k] = (signed char)m[k];
-            if (rc == 0) lv->nmove++;
-        } else if (!strcmp(word, "map")) rows = 0;
-        else rc = fail(err, errlen, path, lineno, "알 수 없는 항목 '%s'", word);
+        p.line++;
+        rc = read_line(&p, line);
     }
     free(text);
     if (rc) return rc;
-    if (rows < RD) return fail(err, errlen, path, 0, "지도가 %d줄이어야 합니다 (map 다음에 %d줄)", RD, rows < 0 ? 0 : rows);
-    if (nobj > MAXOBJ) return fail(err, errlen, path, 0, "물체가 너무 많습니다 (%d개, 최대 %d개)", nobj, MAXOBJ);
-    if (!nemit) return fail(err, errlen, path, 0, "광원(E)이 없습니다");
-    if (!ncrystal) return fail(err, errlen, path, 0, "수정(R G B Y)이 없습니다");
-    if (nportal != 0 && nportal != 2) return fail(err, errlen, path, 0, "순간이동 고리(T)는 0개나 2개여야 합니다 (지금 %d개)", nportal);
-    if (lv->sx < 0) return fail(err, errlen, path, 0, "start 줄이 없습니다");
-    if (lv->sx <= 0 || lv->sz <= 0 || lv->sx >= RW - 1 || lv->sz >= RD - 1 || lv->map[lv->sz][lv->sx] != '.')
-        return fail(err, errlen, path, 0, "시작 칸 (%d, %d)이 빈 바닥이 아닙니다", lv->sx, lv->sz);
-    if (lv->has_stand2 && (lv->stand2_x <= 0 || lv->stand2_z <= 0 || lv->stand2_x >= RW - 1 || lv->stand2_z >= RD - 1 ||
-                           !strchr("._", lv->map[lv->stand2_z][lv->stand2_x])))
-        return fail(err, errlen, path, 0, "두 번째 stand 칸 (%d, %d)이 바닥이나 발판이 아닙니다", lv->stand2_x, lv->stand2_z);
-    if (lv->has_start2 && (lv->sx2 <= 0 || lv->sz2 <= 0 || lv->sx2 >= RW - 1 || lv->sz2 >= RD - 1 || lv->map[lv->sz2][lv->sx2] != '.'))
-        return fail(err, errlen, path, 0, "start2 칸 (%d, %d)이 빈 바닥이 아닙니다", lv->sx2, lv->sz2);
-    for (int i = 0; i < nlinks; i++) {
-        int x = links[i].x, z = links[i].z;
-        if (x < 0 || z < 0 || x >= RW || z >= RD || !strchr("_=O", lv->map[z][x]))
-            return fail(err, errlen, path, links[i].line, "link의 칸 (%d, %d)이 발판·창살·감지기가 아닙니다", x, z);
-        lv->chan[z][x] = (signed char)links[i].r;
-    }
-    if (lv->has_stand && (lv->stand_x <= 0 || lv->stand_z <= 0 || lv->stand_x >= RW - 1 || lv->stand_z >= RD - 1 ||
-                          !strchr("._", lv->map[lv->stand_z][lv->stand_x])))
-        return fail(err, errlen, path, 0, "coop/stand 칸 (%d, %d)이 바닥이나 발판이 아닙니다", lv->stand_x, lv->stand_z);
-    for (int i = 0; i < nrots; i++) {
-        int x = rots[i].x, z = rots[i].z;
-        if (x < 0 || z < 0 || x >= RW || z >= RD || !strchr(OBJ_CHARS, lv->map[z][x]))
-            return fail(err, errlen, path, rots[i].line, "rot의 칸 (%d, %d)에 물체가 없습니다", x, z);
-        lv->rot[z][x] = (signed char)rots[i].r;
-    }
-    for (int i = 0; i < lv->nmove; i++) {
-        const signed char *m = lv->move[i];
-        if (!strchr("PMSbrKU", lv->map[m[1]][m[0]]) || !strchr("._", lv->map[m[3]][m[2]]))
-            return fail(err, errlen, path, 0, "move %d %d %d %d: 움직일 수 있는 물체를 빈 바닥이나 발판으로 옮겨야 합니다", m[0], m[1], m[2], m[3]);
-    }
-    if (!lv->name[0]) {
+
+    if (check_counts(&p) || check_cells(&p) || apply_links(&p)) return -1;
+    if (check_stand(&p) || apply_rots(&p) || check_moves(&p)) return -1;
+
+    if (!lv->name[0]) {                                   /* no name line: the file name */
         const char *base = strrchr(path, '/');
         snprintf(lv->name, sizeof lv->name, "%.60s", base ? base + 1 : path);
     }
@@ -269,35 +473,49 @@ int world_load_levels(const char *dir, char *err, size_t errlen)
 
 char g_level_dir[256] = "levels";
 
+/* -1, with the reason in err */
+static int refuse(char *err, size_t errlen, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static int refuse(char *err, size_t errlen, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(err, errlen, fmt, ap);
+    va_end(ap);
+    return -1;
+}
+
 int world_check_level(const Level *lv, char *err, size_t errlen)
 {
     int nobj = 0, nemit = 0, ncrystal = 0, nportal = 0;
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) {
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) {
             char c = lv->map[z][x];
-            int border = x == 0 || z == 0 || x == RW - 1 || z == RD - 1;
-            if (!strchr(MAP_CHARS, c)) { snprintf(err, errlen, "(%d, %d)에 알 수 없는 글자 '%c'", x, z, c); return -1; }
-            if (border && c != '#' && c != 'D') { snprintf(err, errlen, "테두리 (%d, %d)는 벽이나 문이어야 해요", x, z); return -1; }
-            if (strchr(OBJ_CHARS, c)) {
-                nobj++;
-                nemit += c == 'E';
-                ncrystal += is_crystal(c);
-                nportal += c == 'T';
-            }
+            int border = x == 0 || z == 0 || x == ROOM_W - 1 || z == ROOM_D - 1;
+            if (!strchr(MAP_CHARS, c)) return refuse(err, errlen, "(%d, %d)에 알 수 없는 글자 '%c'", x, z, c);
+            if (border && c != '#' && c != 'D')
+                return refuse(err, errlen, "테두리 (%d, %d)는 벽이나 문이어야 해요", x, z);
+            if (!strchr(OBJ_CHARS, c)) continue;
+            nobj++;
+            nemit += c == 'E';
+            ncrystal += is_crystal(c);
+            nportal += c == 'T';
         }
-    if (nobj > MAXOBJ) { snprintf(err, errlen, "물체가 너무 많아요 (%d개, 최대 %d개)", nobj, MAXOBJ); return -1; }
-    if (!nemit) { snprintf(err, errlen, "광원이 없어요"); return -1; }
-    if (!ncrystal) { snprintf(err, errlen, "수정이 없어요"); return -1; }
-    if (nportal != 0 && nportal != 2) { snprintf(err, errlen, "순간이동 고리는 0개나 2개여야 해요 (지금 %d개)", nportal); return -1; }
-    if (lv->map[lv->sz][lv->sx] != '.') { snprintf(err, errlen, "시작 칸 (%d, %d)이 빈 바닥이 아니에요", lv->sx, lv->sz); return -1; }
-    if (lv->has_start2 && (lv->sx2 <= 0 || lv->sz2 <= 0 || lv->sx2 >= RW - 1 || lv->sz2 >= RD - 1 || lv->map[lv->sz2][lv->sx2] != '.' ||
-                           (lv->sx2 == lv->sx && lv->sz2 == lv->sz))) {
-        snprintf(err, errlen, "2번 시작 칸 (%d, %d)이 빈 바닥이 아니에요", lv->sx2, lv->sz2);
-        return -1;
+    if (nobj > MAXOBJ) return refuse(err, errlen, "물체가 너무 많아요 (%d개, 최대 %d개)", nobj, MAXOBJ);
+    if (!nemit) return refuse(err, errlen, "광원이 없어요");
+    if (!ncrystal) return refuse(err, errlen, "수정이 없어요");
+    if (nportal != 0 && nportal != 2)
+        return refuse(err, errlen, "순간이동 고리는 0개나 2개여야 해요 (지금 %d개)", nportal);
+    if (lv->map[lv->sz][lv->sx] != '.')
+        return refuse(err, errlen, "시작 칸 (%d, %d)이 빈 바닥이 아니에요", lv->sx, lv->sz);
+    if (lv->has_start2) {
+        int same_as_first = lv->sx2 == lv->sx && lv->sz2 == lv->sz;
+        if (!inside_room(lv->sx2, lv->sz2) || lv->map[lv->sz2][lv->sx2] != '.' || same_as_first)
+            return refuse(err, errlen, "2번 시작 칸 (%d, %d)이 빈 바닥이 아니에요", lv->sx2, lv->sz2);
     }
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++)
-            if (lv->chan[z][x] < 0 || lv->chan[z][x] > 3) { snprintf(err, errlen, "(%d, %d)의 연결 번호가 0~3이 아니에요", x, z); return -1; }
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++)
+            if (lv->chan[z][x] < 0 || lv->chan[z][x] > 3)
+                return refuse(err, errlen, "(%d, %d)의 연결 번호가 0~3이 아니에요", x, z);
     return 0;
 }
 
@@ -314,47 +532,77 @@ static int write_all_fd(int fd, const char *p, size_t n)
     return 0;
 }
 
+/* a level file being written; n grows past the buffer when it does not fit (checked at the end) */
+typedef struct {
+    char buf[4096];
+    size_t n;
+} Text;
+
+static void appendf(Text *t, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void appendf(Text *t, const char *fmt, ...)
+{
+    if (t->n >= sizeof t->buf) return;
+    va_list ap;
+    va_start(ap, fmt);
+    t->n += (size_t)vsnprintf(t->buf + t->n, sizeof t->buf - t->n, fmt, ap);
+    va_end(ap);
+}
+
+/* the level file for lv, in the same order as the hand-written files */
+static void write_level_text(const Level *lv, Text *t)
+{
+    /* the original file's description comment back; a short header for a new room */
+    appendf(t, "%s", lv->note[0] ? lv->note : "# PRISM 방 파일 (레벨 에디터로 만듦)\n");
+    appendf(t, "name %s\n", lv->name[0] ? lv->name : "이름 없는 방");
+    appendf(t, "start %d %d %c\n", lv->sx, lv->sz, lv->face ? lv->face : 'E');
+    if (lv->has_start2) appendf(t, "start2 %d %d %c\n", lv->sx2, lv->sz2, lv->face2 ? lv->face2 : 'W');
+    if (lv->tutorial) appendf(t, "tutorial\n");
+    if (lv->coop && lv->has_stand) appendf(t, "coop %d %d\n", lv->stand_x, lv->stand_z);
+    else if (lv->coop) appendf(t, "coop\n");
+    else if (lv->has_stand) appendf(t, "stand %d %d\n", lv->stand_x, lv->stand_z);
+    if (lv->has_stand2) appendf(t, "stand %d %d\n", lv->stand2_x, lv->stand2_z);
+
+    /* link numbers, only those still on plate, gate or sensor cells */
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++)
+            if (lv->chan[z][x] && strchr("_=O", lv->map[z][x])) appendf(t, "link %d %d %d\n", x, z, lv->chan[z][x]);
+
+    /* move lines that still fit the edited map */
+    for (int i = 0; i < lv->nmove && i < 4; i++) {
+        const signed char *m = lv->move[i];
+        if (strchr("PMSbrKU", lv->map[m[1]][m[0]]) && strchr("._", lv->map[m[3]][m[2]]))
+            appendf(t, "move %d %d %d %d\n", m[0], m[1], m[2], m[3]);
+    }
+
+    /* mirrors and half mirrors get a rot line even at angle 0 (like the hand-written files: shows the start) */
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) {
+            char c = lv->map[z][x];
+            int turned = lv->rot[z][x] && strchr(OBJ_CHARS, c);
+            if (c == 'M' || c == 'S' || turned) appendf(t, "rot %d %d %d\n", x, z, lv->rot[z][x]);
+
+        }
+
+    appendf(t, "map\n");
+    for (int z = 0; z < ROOM_D; z++) appendf(t, "%.*s\n", ROOM_W, lv->map[z]);
+}
+
 int world_save_level(const Level *lv, const char *file, char *err, size_t errlen)
 {
     if (world_check_level(lv, err, errlen) < 0) return -1;
-    char text[4096];
-    size_t n = 0;
-    /* write the original file's description comment back; a short header for a new room */
-    n += (size_t)snprintf(text + n, sizeof text - n, "%s", lv->note[0] ? lv->note : "# PRISM 방 파일 (레벨 에디터로 만듦)\n");
-    n += (size_t)snprintf(text + n, sizeof text - n, "name %s\nstart %d %d %c\n",
-                          lv->name[0] ? lv->name : "이름 없는 방", lv->sx, lv->sz, lv->face ? lv->face : 'E');
-    if (lv->has_start2) n += (size_t)snprintf(text + n, sizeof text - n, "start2 %d %d %c\n", lv->sx2, lv->sz2, lv->face2 ? lv->face2 : 'W');
-    if (lv->tutorial) n += (size_t)snprintf(text + n, sizeof text - n, "tutorial\n");
-    if (lv->coop && lv->has_stand) n += (size_t)snprintf(text + n, sizeof text - n, "coop %d %d\n", lv->stand_x, lv->stand_z);
-    else if (lv->coop) n += (size_t)snprintf(text + n, sizeof text - n, "coop\n");
-    else if (lv->has_stand) n += (size_t)snprintf(text + n, sizeof text - n, "stand %d %d\n", lv->stand_x, lv->stand_z);
-    if (lv->has_stand2) n += (size_t)snprintf(text + n, sizeof text - n, "stand %d %d\n", lv->stand2_x, lv->stand2_z);
-    for (int z = 0; z < RD; z++)                          /* link numbers (only those still on plate, gate or sensor cells) */
-        for (int x = 0; x < RW; x++)
-            if (lv->chan[z][x] && strchr("_=O", lv->map[z][x])) n += (size_t)snprintf(text + n, sizeof text - n, "link %d %d %d\n", x, z, lv->chan[z][x]);
-    for (int i = 0; i < lv->nmove && i < 4; i++) {        /* drop move lines that no longer fit the edited map */
-        const signed char *m = lv->move[i];
-        if (strchr("PMSbrKU", lv->map[m[1]][m[0]]) && strchr("._", lv->map[m[3]][m[2]]))
-            n += (size_t)snprintf(text + n, sizeof text - n, "move %d %d %d %d\n", m[0], m[1], m[2], m[3]);
-    }
-    /* mirrors and half mirrors get a rot line even at angle 0 (like the hand-written files; shows the puzzle's start) */
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) {
-            char c = lv->map[z][x];
-            if (c == 'M' || c == 'S' || (lv->rot[z][x] && strchr(OBJ_CHARS, c)))
-                n += (size_t)snprintf(text + n, sizeof text - n, "rot %d %d %d\n", x, z, lv->rot[z][x]);
-        }
-    n += (size_t)snprintf(text + n, sizeof text - n, "map\n");
-    for (int z = 0; z < RD; z++) n += (size_t)snprintf(text + n, sizeof text - n, "%.*s\n", RW, lv->map[z]);
-    if (n >= sizeof text) { snprintf(err, errlen, "방 파일이 너무 커요"); return -1; }
+    Text text;
+    text.n = 0;
+    write_level_text(lv, &text);
+    if (text.n >= sizeof text.buf) return refuse(err, errlen, "방 파일이 너무 커요");
 
-    mkdir(g_level_dir, 0755);                             /* the folder may not exist if only the built-in room was used */
+    /* the folder may not exist if only the built-in room was used */
+    mkdir(g_level_dir, 0755);
     char path[512], tmp[512];
     snprintf(path, sizeof path, "%s/%s", g_level_dir, file);
     snprintf(tmp, sizeof tmp, "%s/.%s.tmp", g_level_dir, file);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) { snprintf(err, errlen, "%s: %s", tmp, strerror(errno)); return -1; }
-    if (write_all_fd(fd, text, n) < 0 || fsync(fd) < 0) {
+    if (write_all_fd(fd, text.buf, text.n) < 0 || fsync(fd) < 0) {
         snprintf(err, errlen, "%s: %s", tmp, strerror(errno));
         close(fd);
         unlink(tmp);
@@ -410,19 +658,20 @@ void load_level(void)
     memset(g_blk, 0, sizeof g_blk);
     memset(g_objat, 0, sizeof g_objat);
     g_nobj = 0;
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++) {
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) {
             char c = lv->map[z][x];
             int rot = lv->rot[z][x];
             g_blk[0][z][x] = B_FLOOR;
             switch (c) {
-            case '#': for (int y = 1; y < RH; y++) g_blk[y][z][x] = B_WALL; break;
+            case '#': for (int y = 1; y < ROOM_H; y++) g_blk[y][z][x] = B_WALL; break;
             case '|': g_blk[1][z][x] = g_blk[2][z][x] = B_WALL; break;
             case 'D': g_blk[1][z][x] = g_blk[2][z][x] = B_DOOR; g_blk[3][z][x] = B_WALL; break;
             case 'g': g_blk[1][z][x] = B_GLASS; break;
             case '_': g_blk[0][z][x] = B_PLATE; break;
             case '=': g_blk[1][z][x] = g_blk[2][z][x] = B_GATE; break;
-            case 'h': g_blk[0][z][x] = B_HATCH; g_blk[2][z][x] = g_blk[3][z][x] = B_WALL; break;   /* a low opening in a wall */
+            /* a low opening in a wall */
+            case 'h': g_blk[0][z][x] = B_HATCH; g_blk[2][z][x] = g_blk[3][z][x] = B_WALL; break;
             case 'w': g_blk[1][z][x] = B_WALL; break;                                   /* low wall: knee high */
             case 'E': add_obj(O_EMIT, x, z, rot, 0, 1, 1, 1); break;
             case 'P': add_obj(O_PRISM, x, z, rot, 1, 0, 0, 0); break;
@@ -452,14 +701,14 @@ void load_level(void)
 void world_set_door(int open)
 {
     const Level *lv = &g_levels[g_cur_level];
-    for (int z = 0; z < RD; z++)
-        for (int x = 0; x < RW; x++)
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++)
             if (lv->map[z][x] == 'D') g_blk[1][z][x] = g_blk[2][z][x] = open ? B_AIR : B_DOOR;
 }
 
 int world_is_door(int x, int z)
 {
-    return x >= 0 && z >= 0 && x < RW && z < RD && g_levels[g_cur_level].map[z][x] == 'D';
+    return x >= 0 && z >= 0 && x < ROOM_W && z < ROOM_D && g_levels[g_cur_level].map[z][x] == 'D';
 }
 
 void world_set_plate(int x, int z, int pressed)

@@ -17,7 +17,8 @@ enum { MENU_NONE, MENU_SOLO, MENU_HOST, MENU_JOIN, MENU_EDIT, MENU_QUIT };
 
 typedef struct {
     int what;                           /* MENU_* */
-    int level;                          /* start room (from 0; for solo, in the list without two-player rooms). Editor: -1 = new room */
+    /* start room (from 0; for solo, in the list without two-player rooms). Editor: -1 = new room */
+    int level;
     const char *addr;                   /* address to join */
 } MenuChoice;
 

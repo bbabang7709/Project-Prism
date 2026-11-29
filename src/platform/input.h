@@ -31,7 +31,8 @@ void input_init(const InputHandlers *h);
 void input_set_time(int64_t now_ms);   /* time of this tick; call before reading and before input_held */
 void input_read(void);                 /* read what standard input has and report the events */
 int input_held(int vk);                /* is the key held now */
-int input_esc_expired(void);           /* 1 if a lone ESC byte has waited over 60 ms (consumes it: the ESC key by itself) */
+/* 1 if a lone ESC byte has waited over 60 ms (consumes it: the ESC key by itself) */
+int input_esc_expired(void);
 int input_win32(void);                 /* has win32 input mode been seen */
 
 #endif

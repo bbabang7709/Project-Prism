@@ -148,19 +148,22 @@
 ## 모듈 의존 관계
 
 ```
-main ──> game, hud, menu ──> optics ──> world ──> common
-  │        │   │   │      ▲
-  │        │   │   └──> ui ──> platform/terminal
-  │        │   └──────> renderer ──> world (읽기), common (Seg, Body)
-  │        ├──────────> guide, tutorial (게임 안의 작은 모듈)
-  │        └──────────> platform/input, platform/bridge
+main ──> app/options (명령행 → Options 구조체)
+  ├────> app/devmode (시험·스크린샷 모드: --check, --shot, --bench ...)
+  ├────> app/session ──> game, hud, menu, editor ──> optics ──> world ──> common
+  │                        │   │   │            ▲
+  │                        │   │   └──> ui ──> platform/terminal
+  │                        │   └──────> renderer ──> world (읽기), common (Seg, Body)
+  │                        ├──────────> guide, tutorial, solve (게임 안의 작은 모듈)
+  │                        └──────────> platform/input, platform/bridge
   ├────> world/watch (방 폴더 지켜보기: inotify, 수정 시각 지문)
   ├────> platform/bridge (마우스 잠금 도우미, 선택)
   └────> net ──> game, world
 ```
 
+- **`main.c`는 순서만 정합니다.** 옵션과 방을 읽고, 시험 모드면 `app/devmode.c`에 맡기고, 아니면 터미널을 열고 `poll` 이벤트 루프를 돕니다. 키마다, 틱마다 무엇을 할지는 `app/session.c`가 정합니다.
 - **광학과 렌더링을 분리했습니다.** 광학은 빛줄기 선분(`Seg`)과 수정 상태라는 결과만 만듭니다. 렌더러는 게임이 채운 `View`로 그 결과를 받아 그리므로, 광학 모듈의 내부 구현을 알지 못합니다.
-- **입력은 게임을 직접 부르지 않습니다.** `InputHandlers` 콜백(누름, 클릭, 휠, 종료, 글자)으로 알리고, 메뉴와 게임 중 어디로 보낼지는 `main.c`가 정합니다.
-- **메뉴는 고른 것만 돌려줍니다.** `menu_key`가 "혼자 하기, 방 2" 같은 선택을 돌려주면, 세션을 시작하고 끝내는 일(방 읽기, 게임 초기화, 네트워크 열고 닫기)은 `main.c`가 합니다.
+- **입력은 게임을 직접 부르지 않습니다.** `InputHandlers` 콜백(누름, 클릭, 휠, 종료, 글자)으로 알리고, 메뉴·게임·에디터 중 어디로 보낼지는 `app/session.c`가 정합니다.
+- **메뉴는 고른 것만 돌려줍니다.** `menu_key`가 "혼자 하기, 방 2" 같은 선택을 돌려주면, 세션을 시작하고 끝내는 일(방 읽기, 게임 초기화, 네트워크 열고 닫기)은 `app/session.c`가 합니다.
 - **네트워크는 게임 위에 얹었습니다.** `net`은 게임 상태를 읽어서 보내고, 받은 것을 게임 함수(`game_join`, `game_action`)로 넘깁니다. 게임과 렌더러는 네트워크를 알지 못합니다.
 - **순서를 지켜야 하는 부분이 있습니다.** 발판과 창살을 갱신하고, 빛을 계산한 다음, 문을 갱신하는 순서는 반드시 유지해야 합니다(`game_simulate`). 창살과 문 블록이 빛을 막으므로, 순서가 바뀌면 계산 결과가 달라집니다.

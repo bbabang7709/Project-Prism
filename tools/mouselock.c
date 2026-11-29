@@ -299,13 +299,17 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 static DWORD last_dump = 0;
                 if (GetTickCount() - last_dump > 5000) {
                     last_dump = GetTickCount();
-                    dlog("no window titled \"%s\" (class CASCADIA_HOSTING_WINDOW_CLASS / ConsoleWindowClass); visible windows:", g_title);
+                    dlog("no window titled \"%s\" (class CASCADIA_HOSTING_WINDOW_CLASS / ConsoleWindowClass); "
+                         "visible windows:", g_title);
                     EnumWindows(dump_proc, 0);
                 }
             }
             static DWORD start = 0;
             if (!start) start = GetTickCount();
-            if (!g_target && GetTickCount() - start > 30000) { dlog("no game window after 30s, exiting"); PostQuitMessage(0); }   /* game never appeared */
+            if (!g_target && GetTickCount() - start > 30000) {   /* the game never appeared */
+                dlog("no game window after 30s, exiting");
+                PostQuitMessage(0);
+            }
         }
         try_connect();
         {
@@ -401,7 +405,10 @@ static int launch_game(const wchar_t *root, const wchar_t *title, wchar_t **args
         append_arg(cmd, L"wsl.exe", 0); append_arg(cmd, L"--cd", 0); append_arg(cmd, root, 0);
         append_arg(cmd, L"-e", 0); append_arg(cmd, L"make", 0); append_arg(cmd, L"prism", 0);
         long r = run_and_wait(cmd, root, CREATE_NEW_CONSOLE);
-        if (r < 0) { fail_box(L"wsl.exe could not be started. Install WSL, then run make in the project folder."); return -1; }
+        if (r < 0) {
+            fail_box(L"wsl.exe could not be started. Install WSL, then run make in the project folder.");
+            return -1;
+        }
         if (r != 0 || GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) {
             fail_box(L"Building prism failed. Run make in WSL in the project folder to see the errors.");
             return -1;

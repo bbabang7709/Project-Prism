@@ -10,7 +10,8 @@
  *   S           save (levels folder: temp file -> fsync -> rename)
  *   ESC         leave (press twice if not saved)
  *
- * The room being edited lives in g_levels[0] and load_level builds the world from it. Back in the menu, main reloads the level files.
+ * The room being edited lives in g_levels[0] and load_level builds the world from it.
+ * Back in the menu, the level files are read again.
  */
 #ifndef PRISM_GAME_EDITOR_H
 #define PRISM_GAME_EDITOR_H

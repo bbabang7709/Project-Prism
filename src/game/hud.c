@@ -40,10 +40,20 @@ static void autores_update(float ms)
 {
     s_ema = s_ema == 0 ? ms : s_ema * 0.9f + ms * 0.1f;
     if (!g_autores) return;
-    if (s_cool > 0) { s_cool--; return; }
+    if (s_cool > 0) {                                     /* wait a little after each change */
+        s_cool--;
+        return;
+    }
     float k = RES_STEP[s_res] * RES_STEP[s_res];          /* render time scales with the pixel count */
-    if (s_ema > 22 && s_res < NRES - 1) { s_res++; s_ema *= RES_STEP[s_res] * RES_STEP[s_res] / k; s_cool = 15; }
-    else if (s_res > 0 && s_ema * RES_STEP[s_res - 1] * RES_STEP[s_res - 1] / k < 12) { s_res--; s_ema *= RES_STEP[s_res] * RES_STEP[s_res] / k; s_cool = 60; }
+    if (s_ema > 22 && s_res < NRES - 1) {                 /* too slow: fewer pixels */
+        s_res++;
+        s_ema *= RES_STEP[s_res] * RES_STEP[s_res] / k;   /* the time expected at the new size */
+        s_cool = 15;
+    } else if (s_res > 0 && s_ema * RES_STEP[s_res - 1] * RES_STEP[s_res - 1] / k < 12) {   /* room for more */
+        s_res--;
+        s_ema *= RES_STEP[s_res] * RES_STEP[s_res] / k;
+        s_cool = 60;
+    }
 }
 
 /* bilinear upscale of g_pix (sw x sh) to W x H, in place through s_up */
@@ -63,7 +73,9 @@ static void upscale(int sw, int sh, int W, int H)
             int iwx = 256 - wx;
             uint32_t a = g_pix[y0][x0], b = g_pix[y0][x1], c = g_pix[y1][x0], d = g_pix[y1][x1], out = 0;
             for (int s = 0; s < 24; s += 8) {
-                int v = ((int)(a >> s & 255) * iwx + (int)(b >> s & 255) * wx) * iwy + ((int)(c >> s & 255) * iwx + (int)(d >> s & 255) * wx) * wy;
+                int top = (int)(a >> s & 255) * iwx + (int)(b >> s & 255) * wx;
+                int bottom = (int)(c >> s & 255) * iwx + (int)(d >> s & 255) * wx;
+                int v = top * iwy + bottom * wy;
                 out |= (uint32_t)(v >> 16) << s;
             }
             s_up[y][x] = out;
@@ -93,8 +105,10 @@ static void draw_perf(int fps)
     }
     ui_text(3, y++, UI_TEXT, UI_CLEAR, "빛 계산 %.2fms  (빛줄기 %d개)", g_sim_us / 1000.0f, g_nseg);
     int full = changed > 0 ? (int)((long long)bytes * cells / changed) : bytes;
-    ui_text(3, y++, UI_TEXT, UI_CLEAR, "출력 %.1fKB  바뀐 칸 %d/%d (%d%%)", bytes / 1024.0f, changed, cells, cells ? changed * 100 / cells : 0);
-    ui_text(3, y++, UI_DIM, UI_CLEAR, "전체를 다시 그리면 약 %.0fKB → %d%% 아낌", full / 1024.0f, full ? 100 - bytes * 100 / full : 0);
+    int changed_pct = cells ? changed * 100 / cells : 0, saved_pct = full ? 100 - bytes * 100 / full : 0;
+    ui_text(3, y++, UI_TEXT, UI_CLEAR, "출력 %.1fKB  바뀐 칸 %d/%d (%d%%)",
+            bytes / 1024.0f, changed, cells, changed_pct);
+    ui_text(3, y++, UI_DIM, UI_CLEAR, "전체를 다시 그리면 약 %.0fKB → %d%% 아낌", full / 1024.0f, saved_pct);
 }
 int hud_quad(void) { return g_quad; }
 void hud_set_quad(int on) { g_quad = on; }
@@ -103,14 +117,18 @@ void hud_set_quad(int on) { g_quad = on; }
 
 /* quadrant block characters: bit 1 top left, 2 top right, 4 bottom left, 8 bottom right are the foreground colour */
 static const char *QUAD[16] = {
-    " ", "\xE2\x96\x98", "\xE2\x96\x9D", "\xE2\x96\x80", "\xE2\x96\x96", "\xE2\x96\x8C", "\xE2\x96\x9E", "\xE2\x96\x9B",
-    "\xE2\x96\x97", "\xE2\x96\x9A", "\xE2\x96\x90", "\xE2\x96\x9C", "\xE2\x96\x84", "\xE2\x96\x99", "\xE2\x96\x9F", "\xE2\x96\x88",
+    " ",            "\xE2\x96\x98", "\xE2\x96\x9D", "\xE2\x96\x80",
+    "\xE2\x96\x96", "\xE2\x96\x8C", "\xE2\x96\x9E", "\xE2\x96\x9B",
+    "\xE2\x96\x97", "\xE2\x96\x9A", "\xE2\x96\x90", "\xE2\x96\x9C",
+    "\xE2\x96\x84", "\xE2\x96\x99", "\xE2\x96\x9F", "\xE2\x96\x88",
 };
 
 static uint32_t scale_k(uint32_t c, int k)
 {
     if (k >= 256) return c;
-    unsigned r = (c >> 16 & 255) * (unsigned)k >> 8, g = (c >> 8 & 255) * (unsigned)k >> 8, b = (c & 255) * (unsigned)k >> 8;
+    unsigned r = (c >> 16 & 255) * (unsigned)k >> 8;
+    unsigned g = (c >> 8 & 255) * (unsigned)k >> 8;
+    unsigned b = (c & 255) * (unsigned)k >> 8;
     return r << 16 | g << 8 | b;
 }
 
@@ -130,11 +148,14 @@ static void quad_cell(const uint32_t p[4], VCell *v)
     int best = 15;
     float best_err = 1e30f, fr = 0, fg = 0, fb = 0, br = 0, bgc = 0, bb = 0;
     for (int m = 1; m < 16; m++) {
-        if (m != 15 && (m & 8)) continue;                 /* m and 15-m are the same split: only look at those with the bottom right in the background */
+        /* m and 15-m are the same split: only look at those with the bottom right in the background */
+        if (m != 15 && (m & 8)) continue;
         float s[2][3] = { { 0 } }, n[2] = { 0 };
         for (int i = 0; i < 4; i++) {
             int gi = (m >> i) & 1;
-            s[gi][0] += (float)(p[i] >> 16 & 255); s[gi][1] += (float)(p[i] >> 8 & 255); s[gi][2] += (float)(p[i] & 255);
+            s[gi][0] += (float)(p[i] >> 16 & 255);
+            s[gi][1] += (float)(p[i] >> 8 & 255);
+            s[gi][2] += (float)(p[i] & 255);
             n[gi]++;
         }
         for (int gi = 0; gi < 2; gi++)
@@ -142,7 +163,9 @@ static void quad_cell(const uint32_t p[4], VCell *v)
         float err = 0;
         for (int i = 0; i < 4; i++) {
             int gi = (m >> i) & 1;
-            float dr = (float)(p[i] >> 16 & 255) - s[gi][0], dg = (float)(p[i] >> 8 & 255) - s[gi][1], db = (float)(p[i] & 255) - s[gi][2];
+            float dr = (float)(p[i] >> 16 & 255) - s[gi][0];
+            float dg = (float)(p[i] >> 8 & 255) - s[gi][1];
+            float db = (float)(p[i] & 255) - s[gi][2];
             err += dr * dr * 0.3f + dg * dg * 0.59f + db * db * 0.11f;   /* perceived brightness weights */
         }
         if (err < best_err - 1e-3f) {
@@ -153,7 +176,8 @@ static void quad_cell(const uint32_t p[4], VCell *v)
     }
     uint32_t fc = (uint32_t)(fr + 0.5f) << 16 | (uint32_t)(fg + 0.5f) << 8 | (uint32_t)(fb + 0.5f);
     uint32_t bc = best == 15 ? fc : (uint32_t)(br + 0.5f) << 16 | (uint32_t)(bgc + 0.5f) << 8 | (uint32_t)(bb + 0.5f);
-    if (best == 15) put_cell(v, QUAD[3], fc, fc);        /* one colour: the same two colours on a half block (printed as a space) */
+    /* one colour: the same two colours on a half block (printed as a space) */
+    if (best == 15) put_cell(v, QUAD[3], fc, fc);
     else put_cell(v, QUAD[best], fc, bc);
 }
 
@@ -179,173 +203,270 @@ void hud_frame_size(int *W, int *H, float *paspect)
     *paspect = g_quad ? 2.0f : 1.0f;                     /* quadrant pixels are half as wide, so they are tall */
 }
 
-void hud_draw(int frame, int fps, const char *net)
+/* ---------- the game screen ---------- */
+
+/* where the bottom panels go */
+typedef struct {
+    int prompt_y;                       /* the row just above the help line */
+    int carry_x, carry_y, carry_w, carry_h;   /* carried-object window (bottom right) */
+    int show_carry;                     /* holding something and the window fits */
+} Layout;
+
+static Layout hud_layout(const Player *me)
 {
-    if (g_cols < 80 || g_rows < 24) { ui_too_small(); term_present(); return; }
-    const Player *me = &g_pl[g_me];
+    Layout L;
+    L.prompt_y = g_rows - (g_help ? 3 : 2);
+    L.carry_w = 22;
+    L.carry_h = 9;
+    L.carry_x = g_cols - L.carry_w - 2;
+    L.carry_y = L.prompt_y - L.carry_h - 1;
+    L.show_carry = me->carry >= 0 && g_cols >= 90 && L.carry_y >= 6;
+    return L;
+}
+
+/* the 3D view (fewer pixels when dynamic resolution stepped down), the crosshair and the carried object, into cells */
+static void draw_scene(int frame, const Player *me, const Layout *L)
+{
     int W, H;
     View view;
     game_view(&view);
     hud_frame_size(&W, &H, &view.paspect);
     int rw = (int)((float)W * RES_STEP[s_res]), rh = (int)((float)H * RES_STEP[s_res]);
-    if (rw < 16 || rh < 16) { rw = W; rh = H; }
-    renderer_draw(&view, rw, rh, frame);                  /* fewer pixels when dynamic resolution stepped down */
+    if (rw < 16 || rh < 16) {
+        rw = W;
+        rh = H;
+    }
+    renderer_draw(&view, rw, rh, frame);
     autores_update(renderer_stats()->frame_ms);
     if (rw != W || rh != H) upscale(rw, rh, W, H);
-    if (me->fp) {                                           /* crosshair (wider when pixels are narrow) */
-        int cx = W / 2, cy = H / 2, kx = g_quad ? 4 : 2;
-        for (int k = -kx; k <= kx; k++) g_pix[cy][cx + k] = k ? 0xE8E8E8 : 0xFFFFFF;
-        for (int k = -2; k <= 2; k++) if (k) g_pix[cy + k][cx] = 0xE8E8E8;
+
+    if (me->fp) {                                         /* crosshair (wider when pixels are narrow) */
+        int cx = W / 2, cy = H / 2, arm = g_quad ? 4 : 2;
+        for (int k = -arm; k <= arm; k++) g_pix[cy][cx + k] = k ? 0xE8E8E8 : 0xFFFFFF;
+        for (int k = -2; k <= 2; k++)
+            if (k) g_pix[cy + k][cx] = 0xE8E8E8;
     }
-    /* carried-object window (bottom right): the held object rendered in 3D, seen from where you look */
-    int iy = g_rows - (g_help ? 3 : 2), ww = 22, wh = 9, wx = g_cols - ww - 2, wy = iy - wh - 1;
-    int show_carry = me->carry >= 0 && g_cols >= 90 && wy >= 6;
-    if (show_carry) {
-        int cw = g_quad ? 2 : 1;
-        renderer_icon(me->carry, (wx + 1) * cw, (wy + 1) * 2, (ww - 2) * cw, (wh - 2) * 2, view.paspect, me->fp ? me->yaw : cam_yaw);
+    if (L->show_carry) {                                  /* the held object in 3D, seen from where you look */
+        int cw = g_quad ? 2 : 1;                          /* pixels per cell across */
+        int px = (L->carry_x + 1) * cw, py = (L->carry_y + 1) * 2;      /* inside the frame */
+        int pw = (L->carry_w - 2) * cw, ph = (L->carry_h - 2) * 2;
+        renderer_icon(me->carry, px, py, pw, ph, view.paspect, me->fp ? me->yaw : cam_yaw);
     }
     hud_blit(256);
+}
 
-    /* end screen: only the dimmed scene and the results in three columns */
-    if (g_cleared) {
-        ui_shade(0, 0, g_cols, g_rows, 205);
-        int by = g_rows / 2 - 5, cx = g_cols / 2;
-        ui_center(by, UI_OK, UI_CLEAR, "모든 방을 풀었어요");
-        ui_center(by + 1, UI_DIM, UI_CLEAR, "빛의 신전을 빠져나왔습니다");
-        ui_hline(cx - 22, by + 3, 44, UI_LINE, UI_CLEAR);
-        int sec = g_ticks / 30;
-        char v[3][32];
-        snprintf(v[0], sizeof v[0], "%d:%02d", sec / 60, sec % 60);
-        snprintf(v[1], sizeof v[1], "%d번", g_total_moves);
-        snprintf(v[2], sizeof v[2], "%d개", g_nlevels);
-        static const char *LBL[3] = { "걸린 시간", "조작 횟수", "푼 방" };
-        for (int i = 0; i < 3; i++) {
-            int col = cx + (i - 1) * 15;
-            ui_text(col - term_str_w(LBL[i]) / 2, by + 5, UI_DIM, UI_CLEAR, "%s", LBL[i]);
-            ui_text(col - term_str_w(v[i]) / 2, by + 6, UI_TEXT, UI_CLEAR, "%s", v[i]);
-        }
-        ui_hline(cx - 22, by + 8, 44, UI_LINE, UI_CLEAR);
-        static const char *K[] = { "Enter", "메뉴로" };
-        ui_keys(cx - ui_keys_w(K, 1) / 2, by + 10, UI_CLEAR, K, 1);
-        term_present();
-        return;
+/* after the last room: the scene dimmed, results in three columns */
+static void draw_end_screen(void)
+{
+    ui_shade(0, 0, g_cols, g_rows, 205);
+    int by = g_rows / 2 - 5, cx = g_cols / 2;
+    ui_center(by, UI_OK, UI_CLEAR, "모든 방을 풀었어요");
+    ui_center(by + 1, UI_DIM, UI_CLEAR, "빛의 신전을 빠져나왔습니다");
+    ui_hline(cx - 22, by + 3, 44, UI_LINE, UI_CLEAR);
+    int sec = g_ticks / 30;
+    char value[3][32];
+    snprintf(value[0], sizeof value[0], "%d:%02d", sec / 60, sec % 60);
+    snprintf(value[1], sizeof value[1], "%d번", g_total_moves);
+    snprintf(value[2], sizeof value[2], "%d개", g_nlevels);
+    static const char *LABEL[3] = { "걸린 시간", "조작 횟수", "푼 방" };
+    for (int i = 0; i < 3; i++) {
+        int col = cx + (i - 1) * 15;
+        ui_text(col - term_str_w(LABEL[i]) / 2, by + 5, UI_DIM, UI_CLEAR, "%s", LABEL[i]);
+        ui_text(col - term_str_w(value[i]) / 2, by + 6, UI_TEXT, UI_CLEAR, "%s", value[i]);
     }
+    ui_hline(cx - 22, by + 8, 44, UI_LINE, UI_CLEAR);
+    static const char *K[] = { "Enter", "메뉴로" };
+    ui_keys(cx - ui_keys_w(K, 1) / 2, by + 10, UI_CLEAR, K, 1);
+}
 
-    /* top left: room number and name; one diamond per crystal (in its colour, bright when lit) and the door */
+/* a crystal's diamond: its colour, bright when lit */
+static uint32_t crystal_mark_colour(const Obj *o)
+{
+    float k = o->lit ? 255 : 80, base = o->lit ? 0 : 36;
+    uint32_t r = (uint32_t)(base + o->col[0] * k);
+    uint32_t g = (uint32_t)(base + o->col[1] * k);
+    uint32_t b = (uint32_t)(base + o->col[2] * k);
+    return r << 16 | g << 8 | b;
+}
+
+/* top left: room number and name; one diamond per crystal and the door. Returns the panel's right edge */
+static int draw_room_panel(void)
+{
     const Level *lv = &g_levels[g_cur_level];
     int total, lit = optics_count_lit(&total);
-    char of[16] = "", cry[16];
+    char of[16] = "", count[16];
     if (g_nlevels > 1) snprintf(of, sizeof of, " / %d", g_nlevels);
-    snprintf(cry, sizeof cry, " %d/%d", lit, total);
+    snprintf(count, sizeof count, " %d/%d", lit, total);
     const char *door = g_solved ? "문 열림" : "문 닫힘";
     int w1 = 2 + term_str_w(of) + 3 + term_str_w(lv->name) + (lv->coop ? 6 : 0);
-    int w2 = total + term_str_w(cry) + 5 + term_str_w(door);
+    int w2 = total + term_str_w(count) + 5 + term_str_w(door);
     int bw = (w1 > w2 ? w1 : w2) + 4;
     ui_shade(1, 1, bw, 4, 215);
+
     int x = 3 + ui_text(3, 2, UI_ACCENT, UI_CLEAR, "%02d", g_cur_level + 1);
     x += ui_text(x, 2, UI_FAINT, UI_CLEAR, "%s", of) + 3;
     x += ui_text(x, 2, UI_TEXT, UI_CLEAR, "%s", lv->name);
     if (lv->coop) ui_text(x + 2, 2, UI_COOP, UI_CLEAR, "2인");
+
     x = 3;
-    for (int i = 0; i < g_nobj; i++) {
-        const Obj *o = &g_obj[i];
-        if (o->kind != O_CRYSTAL) continue;
-        float k = o->lit ? 255 : 80, a0 = o->lit ? 0 : 36;
-        uint32_t c = (uint32_t)(a0 + o->col[0] * k) << 16 | (uint32_t)(a0 + o->col[1] * k) << 8 | (uint32_t)(a0 + o->col[2] * k);
-        x += ui_text(x, 3, c, UI_CLEAR, "%s", o->lit ? "◆" : "◇");
-    }
-    x += ui_text(x, 3, UI_DIM, UI_CLEAR, "%s", cry) + 2;
+    for (int i = 0; i < g_nobj; i++)
+        if (g_obj[i].kind == O_CRYSTAL)
+            x += ui_text(x, 3, crystal_mark_colour(&g_obj[i]), UI_CLEAR, "%s", g_obj[i].lit ? "◆" : "◇");
+    x += ui_text(x, 3, UI_DIM, UI_CLEAR, "%s", count) + 2;
     x += ui_text(x, 3, UI_FAINT, UI_CLEAR, "·") + 2;
     ui_text(x, 3, g_solved ? UI_OK : UI_DIM, UI_CLEAR, "%s", door);
+    return 1 + bw;
+}
 
-    /* top right: view, key mode, fps; network status under it */
-    char right[64];
-    snprintf(right, sizeof right, "%s · 키 %s · %d fps", me->fp ? "1인칭" : "내려다보기", input_win32() ? "누름/뗌" : "탭", fps);
-    int rwid = term_str_w(right), nwid = net ? term_str_w(net) : 0, rbw = (rwid > nwid ? rwid : nwid) + 4, rbx = g_cols - 1 - rbw;
-    if (rbx > 1 + bw + 1) {
-        ui_shade(rbx, 1, rbw, net ? 4 : 3, 215);
-        ui_text(g_cols - 3 - rwid, 2, UI_DIM, UI_CLEAR, "%s", right);
-        if (net) ui_text(g_cols - 3 - nwid, 3, UI_ACCENT, UI_CLEAR, "%s", net);
+/* top right: view, key mode, fps; the network status under it. Left out if it would touch the room panel.
+ * Returns the panel's left edge (g_cols when left out) */
+static int draw_status_panel(const Player *me, int fps, const char *net, int room_right)
+{
+    char status[64];
+    const char *view = me->fp ? "1인칭" : "내려다보기", *keys = input_win32() ? "누름/뗌" : "탭";
+    snprintf(status, sizeof status, "%s · 키 %s · %d fps", view, keys, fps);
+    int sw = term_str_w(status), nw = net ? term_str_w(net) : 0;
+    int bw = (sw > nw ? sw : nw) + 4, bx = g_cols - 1 - bw;
+    if (bx <= room_right + 1) return g_cols;
+    ui_shade(bx, 1, bw, net ? 4 : 3, 215);
+    ui_text(g_cols - 3 - sw, 2, UI_DIM, UI_CLEAR, "%s", status);
+    if (net) ui_text(g_cols - 3 - nw, 3, UI_ACCENT, UI_CLEAR, "%s", net);
+    return bx;
+}
+
+/* just above the help line: what you hold or aim at, with the keys that act on it */
+static void draw_prompt(const Player *me, int y)
+{
+    const Obj *o = me->carry >= 0 ? &g_obj[me->carry] : me->tobj >= 0 ? &g_obj[me->tobj] : NULL;
+    if (!o) return;
+    static const char *PUT[] = { "F", "내려놓기", "Q E", "돌리기" }, *TAKE[] = { "F", "들기", "Q E", "돌리기" };
+    int turns = o->kind == O_MIRROR || o->kind == O_SPLIT;
+    const char *const *keys = TAKE;
+    const char *note = NULL;
+    int nkeys;
+    if (me->carry >= 0) {
+        keys = PUT;
+        nkeys = me->tx >= 0 ? (turns ? 2 : 1) : 0;
+        if (me->tx < 0) note = "빈 바닥을 겨누세요";
+    } else if (!o->movable) {
+        nkeys = 0;
+        note = "고정됨";
     } else {
-        rbx = g_cols;
+        nkeys = turns ? 2 : 1;
     }
+    char name[64];
+    snprintf(name, sizeof name, "%s%s", me->carry >= 0 ? "손에 든 것 · " : "", KIND_NAME[o->kind]);
+    int w = term_str_w(name) + 2 + ui_keys_w(keys, nkeys) + (note ? term_str_w(note) : 0);
+    int x = g_cols / 2 - w / 2;
+    ui_shade(x - 2, y, w + 3, 1, 215);
+    x += ui_text(x, y, UI_TEXT, UI_CLEAR, "%s", name) + 2;
+    if (nkeys) x += ui_keys(x, y, UI_CLEAR, keys, nkeys);
+    if (note) ui_text(x, y, UI_FAINT, UI_CLEAR, "%s", note);
+}
 
-    /* just above the help line: what you hold or aim at, with the keys that act on it */
-    const Obj *ao = me->carry >= 0 ? &g_obj[me->carry] : me->tobj >= 0 ? &g_obj[me->tobj] : NULL;
-    if (ao) {
-        static const char *K1[] = { "F", "내려놓기", "Q E", "돌리기" }, *K2[] = { "F", "들기", "Q E", "돌리기" };
-        int turn = ao->kind == O_MIRROR || ao->kind == O_SPLIT, nk;
-        const char *const *keys;
-        const char *note = NULL;
-        if (me->carry >= 0) { keys = K1; nk = me->tx >= 0 ? (turn ? 2 : 1) : 0; if (me->tx < 0) note = "빈 바닥을 겨누세요"; }
-        else if (!ao->movable) { keys = K2; nk = 0; note = "고정됨"; }
-        else { keys = K2; nk = turn ? 2 : 1; }
-        char name[64];
-        snprintf(name, sizeof name, "%s%s", me->carry >= 0 ? "손에 든 것 · " : "", KIND_NAME[ao->kind]);
-        int w = term_str_w(name) + 2 + ui_keys_w(keys, nk) + (note ? term_str_w(note) : 0);
-        int ix = g_cols / 2 - w / 2;
-        ui_shade(ix - 2, iy, w + 3, 1, 215);
-        ix += ui_text(ix, iy, UI_TEXT, UI_CLEAR, "%s", name) + 2;
-        if (nk) ix += ui_keys(ix, iy, UI_CLEAR, keys, nk);
-        if (note) ui_text(ix, iy, UI_FAINT, UI_CLEAR, "%s", note);
-    }
-    if (show_carry) {                                     /* frame and label around the 3D icon */
-        const Obj *co = &g_obj[me->carry];
-        ui_border(wx, wy, ww, wh, UI_LINE, UI_PANEL, "손에 든 것");
-        if (co->kind == O_MIRROR || co->kind == O_SPLIT)
-            ui_text(wx + 2, wy + wh - 1, UI_TEXT, UI_PANEL, " %s %.1f° ", KIND_NAME[co->kind], co->rot * 22.5);
-        else
-            ui_text(wx + 2, wy + wh - 1, UI_TEXT, UI_PANEL, " %s ", KIND_NAME[co->kind]);
-    }
+/* frame and label around the carried object's 3D icon */
+static void draw_carry_frame(const Player *me, const Layout *L)
+{
+    const Obj *o = &g_obj[me->carry];
+    int label_y = L->carry_y + L->carry_h - 1;
+    ui_border(L->carry_x, L->carry_y, L->carry_w, L->carry_h, UI_LINE, UI_PANEL, "손에 든 것");
+    if (o->kind == O_MIRROR || o->kind == O_SPLIT)
+        ui_text(L->carry_x + 2, label_y, UI_TEXT, UI_PANEL, " %s %.1f° ", KIND_NAME[o->kind], o->rot * 22.5);
+    else
+        ui_text(L->carry_x + 2, label_y, UI_TEXT, UI_PANEL, " %s ", KIND_NAME[o->kind]);
+}
 
-    /* help line: the action keys (movement keys are on the menu's controls page); what does not fit is left out */
-    if (g_help) {
-        static const char *FP[] = { "F", "들기", "Q E", "돌리기", "Tab", "시점", "Z", "되돌리기", "I", "힌트", "ESC", "메뉴", "R", "처음", "H", "숨기기" };
-        static const char *FPV[] = { "F", "들기", "Q E", "돌리기", "Tab", "시점", "V", "마우스", "Z", "되돌리기", "I", "힌트", "ESC", "메뉴", "R", "처음", "H", "숨기기" };
-        static const char *TOP[] = { "F", "들기", "Q E", "돌리기", "Tab", "1인칭", "←→", "카메라", "↑↓", "기울기", "ESC", "메뉴", "+ -", "확대",
-                                     "Z", "되돌리기", "I", "힌트", "R", "처음" };
-        ui_shade(0, g_rows - 1, g_cols, 1, 225);
-        if (!me->fp) ui_keys(2, g_rows - 1, UI_CLEAR, TOP, 10);
-        else if (bridge_connected()) ui_keys(2, g_rows - 1, UI_CLEAR, FPV, 9);   /* V only with the mouse helper */
-        else ui_keys(2, g_rows - 1, UI_CLEAR, FP, 8);
+/* the action keys, most needed first (movement keys are on the menu's controls page); what does not fit is left out */
+static void draw_help_line(const Player *me)
+{
+    static const char *FP[] = {
+        "F", "들기", "Q E", "돌리기", "Tab", "시점", "Z", "되돌리기",
+        "I", "힌트", "ESC", "메뉴", "R", "처음", "H", "숨기기",
+    };
+    static const char *FP_MOUSE[] = {
+        "F", "들기", "Q E", "돌리기", "Tab", "시점", "V", "마우스", "Z", "되돌리기",
+        "I", "힌트", "ESC", "메뉴", "R", "처음", "H", "숨기기",
+    };
+    static const char *TOP[] = {
+        "F", "들기", "Q E", "돌리기", "Tab", "1인칭", "←→", "카메라", "↑↓", "기울기",
+        "ESC", "메뉴", "+ -", "확대", "Z", "되돌리기", "I", "힌트", "R", "처음",
+    };
+
+    ui_shade(0, g_rows - 1, g_cols, 1, 225);
+    if (!me->fp) ui_keys(2, g_rows - 1, UI_CLEAR, TOP, 10);
+    else if (bridge_connected()) ui_keys(2, g_rows - 1, UI_CLEAR, FP_MOUSE, 9);   /* V only with the mouse helper */
+    else ui_keys(2, g_rows - 1, UI_CLEAR, FP, 8);
+}
+
+/* split a message at '\n' into at most 4 lines; returns how many, and the widest in *width */
+static int split_lines(const char *msg, char lines[4][200], int *width)
+{
+    int n = 0;
+    *width = 0;
+    for (const char *p = msg; *p && n < 4; n++) {
+        const char *e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        snprintf(lines[n], sizeof lines[n], "%.*s", (int)(len < sizeof lines[n] ? len : sizeof lines[n] - 1), p);
+        if (term_str_w(lines[n]) > *width) *width = term_str_w(lines[n]);
+        p = e ? e + 1 : p + len;
     }
+    return n;
+}
+
+/* the message at the top centre; lower down if it would cover a corner panel.
+ * Bar colour: green when the room is solved, gold for hints. A card's first line is its title */
+static void draw_toast(const Player *me, int room_right, int status_left)
+{
+    char lines[4][200];
+    int width, n = split_lines(me->msg, lines, &width);
+    int w = width + 6, x = g_cols / 2 - w / 2, y = 1;
+    if (x < room_right + 1 || x + w > status_left - 1) y = 6;
+    uint32_t accent = g_solved ? UI_OK : me->hint_t > 0 ? UI_GOLD : UI_ACCENT;
+    ui_shade(x, y, w, n + 2, 225);
+    for (int i = 0; i < n + 2; i++) ui_text(x, y + i, accent, UI_CLEAR, "▌");
+    for (int i = 0; i < n; i++) ui_text(x + 3, y + 1 + i, i == 0 && n > 1 ? accent : UI_TEXT, UI_CLEAR, "%s", lines[i]);
+}
+
+/* bottom left, above the prompt row: the tutorial step, and a bar with one segment per step */
+static void draw_tutorial(const Player *me, int prompt_y)
+{
+    const char *text = tutorial_text(me->tut);
+    int w = term_str_w(text) + 5, x = 1, y = prompt_y - 5;
+    if (w < 36) w = 36;
+    int seg = (w - 5 - (TUT_STEPS - 1)) / TUT_STEPS;
+    ui_shade(x, y, w, 4, 215);
+    int lx = x + 2 + ui_text(x + 2, y, UI_ACCENT, UI_CLEAR, "튜토리얼");
+    ui_text(lx + 2, y, UI_FAINT, UI_CLEAR, "%d / %d", me->tut, TUT_STEPS);
+    ui_text(x + 2, y + 1, UI_TEXT, UI_CLEAR, "%s", text);
+    for (int step = 1; step <= TUT_STEPS; step++) {
+        uint32_t c = step < me->tut ? UI_OK : step == me->tut ? UI_ACCENT : UI_FAINT;
+        for (int k = 0; k < seg; k++) ui_text(x + 2 + (step - 1) * (seg + 1) + k, y + 2, c, UI_CLEAR, "━");
+    }
+}
+
+void hud_draw(int frame, int fps, const char *net)
+{
+    if (g_cols < 80 || g_rows < 24) {
+        ui_too_small();
+        term_present();
+        return;
+    }
+    const Player *me = &g_pl[g_me];
+    Layout L = hud_layout(me);
+    draw_scene(frame, me, &L);
+    if (g_cleared) {
+        draw_end_screen();
+        term_present();
+        return;
+    }
+    int room_right = draw_room_panel();
+    int status_left = draw_status_panel(me, fps, net, room_right);
+    draw_prompt(me, L.prompt_y);
+    if (L.show_carry) draw_carry_frame(me, &L);
+    if (g_help) draw_help_line(me);
     if (g_perf) draw_perf(fps);
-
-    /* message toast at the top: green when the room is solved, gold for hints */
-    if (me->msg_t > 0) {                                  /* '\n' splits a card into lines (room introductions) */
-        char lines[4][200];
-        int nl = 0, mw = 0;
-        for (const char *p = me->msg; *p && nl < 4; nl++) {
-            const char *e = strchr(p, '\n');
-            size_t len = e ? (size_t)(e - p) : strlen(p);
-            snprintf(lines[nl], sizeof lines[nl], "%.*s", (int)(len < sizeof lines[nl] ? len : sizeof lines[nl] - 1), p);
-            if (term_str_w(lines[nl]) > mw) mw = term_str_w(lines[nl]);
-            p = e ? e + 1 : p + len;
-        }
-        mw += 6;
-        int mx = g_cols / 2 - mw / 2, my = 1;
-        if (mx < 1 + bw + 1 || mx + mw > rbx - 1) my = 6;  /* would cover the corner panels: lower */
-        uint32_t accent = g_solved ? UI_OK : me->hint_t > 0 ? UI_GOLD : UI_ACCENT;
-        ui_shade(mx, my, mw, nl + 2, 225);
-        for (int i = 0; i < nl + 2; i++) ui_text(mx, my + i, accent, UI_CLEAR, "▌");
-        for (int i = 0; i < nl; i++) ui_text(mx + 3, my + 1 + i, i == 0 && nl > 1 ? accent : UI_TEXT, UI_CLEAR, "%s", lines[i]);
-    }
-
-    /* tutorial (bottom left): the current step and how far along */
-    if (me->tut > 0) {
-        const char *t = tutorial_text(me->tut);
-        int tw = term_str_w(t) + 5, tx = 1, ty = iy - 5;
-        if (tw < 36) tw = 36;
-        int seg = (tw - 5 - (TUT_STEPS - 1)) / TUT_STEPS;
-        ui_shade(tx, ty, tw, 4, 215);
-        int lx = tx + 2 + ui_text(tx + 2, ty, UI_ACCENT, UI_CLEAR, "튜토리얼");
-        ui_text(lx + 2, ty, UI_FAINT, UI_CLEAR, "%d / %d", me->tut, TUT_STEPS);
-        ui_text(tx + 2, ty + 1, UI_TEXT, UI_CLEAR, "%s", t);
-        for (int i = 1; i <= TUT_STEPS; i++)
-            for (int k = 0; k < seg; k++)
-                ui_text(tx + 2 + (i - 1) * (seg + 1) + k, ty + 2, i < me->tut ? UI_OK : i == me->tut ? UI_ACCENT : UI_FAINT, UI_CLEAR, "━");
-    }
-
+    if (me->msg_t > 0) draw_toast(me, room_right, status_left);
+    if (me->tut > 0) draw_tutorial(me, L.prompt_y);
     term_present();
 }
 

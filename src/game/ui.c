@@ -48,7 +48,10 @@ static uint32_t cell_colour(int x, int y)
 static int text_keep_bg(int x, int y, uint32_t fg, const char *s)
 {
     uint32_t keep[256];
-    for (int i = 0; i < 256; i++) keep[i] = x + i >= 0 && x + i < g_cols && y >= 0 && y < g_rows ? cell_colour(x + i, y) : 0;
+    for (int i = 0; i < 256; i++) {
+        int on_screen = x + i >= 0 && x + i < g_cols && y >= 0 && y < g_rows;
+        keep[i] = on_screen ? cell_colour(x + i, y) : 0;
+    }
     int w = term_text(x, y, fg, 0, "%s", s);
     for (int i = 0; i < w && i < 256; i++)
         if (x + i >= 0 && x + i < g_cols && y >= 0 && y < g_rows) g_back[y][x + i].bg = keep[i];

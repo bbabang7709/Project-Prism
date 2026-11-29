@@ -107,7 +107,8 @@ static void post_pass(int W, int H, int sel_id, int frame)
                 g_pix[j][i] = pack(255 * pulse, 210 * pulse, 80 * pulse);
                 continue;
             }
-            float z = g_depth[j][i], zl = g_depth[j][i - 1], zr = g_depth[j][i + 1], zu = g_depth[j - 1][i], zd = g_depth[j + 1][i];
+            float z = g_depth[j][i];
+            float zl = g_depth[j][i - 1], zr = g_depth[j][i + 1], zu = g_depth[j - 1][i], zd = g_depth[j + 1][i];
             float iz = 1 / z, lap = fabsf(1 / zl + 1 / zr - 2 * iz) + fabsf(1 / zu + 1 / zd - 2 * iz);
             float far = fmaxf(fmaxf(zl, zr), fmaxf(zu, zd));
             /* objects, players and the guide (id 97 and up) get dark outlines to stand apart from the background;
@@ -115,9 +116,10 @@ static void post_pass(int W, int H, int sel_id, int frame)
             int thing = id >= 97;                                 /* 97..99: guide and players, 100+: objects */
             if (lap > iz * 0.15f && far > z * 1.04f) g_pix[j][i] = scale_c(g_pix[j][i], thing ? 0.35f : 0.62f);
             else if (g_id[j][i + 1] != id || g_id[j + 1][i] != id || g_id[j][i - 1] != id || g_id[j - 1][i] != id) {
-                int nthing = g_id[j][i + 1] >= 97 || g_id[j + 1][i] >= 97 || g_id[j][i - 1] >= 97 || g_id[j - 1][i] >= 97;
+                uint16_t right = g_id[j][i + 1], below = g_id[j + 1][i], left = g_id[j][i - 1], above = g_id[j - 1][i];
+                int next_to_thing = right >= 97 || below >= 97 || left >= 97 || above >= 97;
                 if (thing) g_pix[j][i] = scale_c(g_pix[j][i], 0.45f);     /* inside an object's edge */
-                else if (!nthing && (g_id[j][i + 1] != id || g_id[j + 1][i] != id)) g_pix[j][i] = scale_c(g_pix[j][i], 0.86f);
+                else if (!next_to_thing && (right != id || below != id)) g_pix[j][i] = scale_c(g_pix[j][i], 0.86f);
             }
         }
     /* vignette: darken the corners a little to pull the eye to the centre */
@@ -147,7 +149,7 @@ static void setup_frame(const View *v, int W, int H, int frame)
         /* Look at the room centre, pulled a little toward the camera:
          * seen obliquely from above, the near edge stretches further down the screen */
         float hl = sqrtf(F->fx * F->fx + F->fz * F->fz) + 1e-6f, pull = 1.2f;
-        float tx = RW / 2.0f - F->fx / hl * pull, tz = RD / 2.0f - F->fz / hl * pull;
+        float tx = ROOM_W / 2.0f - F->fx / hl * pull, tz = ROOM_D / 2.0f - F->fz / hl * pull;
         F->ox = tx - F->fx * v->cam_dist;
         F->oy = 1.0f - F->fy * v->cam_dist;
         F->oz = tz - F->fz * v->cam_dist;
@@ -216,7 +218,10 @@ static uint32_t crc32_update(uint32_t c, const unsigned char *p, size_t n)
 
 static void put_be32(unsigned char *p, uint32_t v)
 {
-    p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16); p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v;
+    p[0] = (unsigned char)(v >> 24);
+    p[1] = (unsigned char)(v >> 16);
+    p[2] = (unsigned char)(v >> 8);
+    p[3] = (unsigned char)v;
 }
 
 /* write one chunk: length, type, data, CRC */
