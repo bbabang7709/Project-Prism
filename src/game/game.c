@@ -123,8 +123,23 @@ void game_simulate(void)
     g_sim_us = (int)(now_us() - t0);
 }
 
+/* can player p start in the centre of cell (x, z): open floor in the file, no object there now,
+ * and clear of the players placed before p (players are placed in number order) */
+static int start_cell_ok(int p, int x, int z)
+{
+    if (x < 0 || z < 0 || x >= ROOM_W || z >= ROOM_D) return 0;
+    if (g_levels[g_cur_level].map[z][x] != '.' || g_world.objat[z][x]) return 0;
+    for (int i = 0; i < p; i++) {
+        float dx = g_pl[i].x - ((float)x + 0.5f);
+        float dz = g_pl[i].z - ((float)z + 0.5f);
+        if (g_pl[i].on && dx * dx + dz * dz < 4 * PLAYER_R * PLAYER_R) return 0;
+    }
+    return 1;
+}
+
 /* stand in the centre of the room's start cell, facing the given way.
- * The second player stands on empty floor around the start cell */
+ * The second player stands on empty floor around the start cell. Someone joining in the middle of a room
+ * may find objects or the other player there: then the nearest open floor */
 static void place_player(int p)
 {
     static const int NB[9][2] = {                         /* the cell itself, then the sides, then the corners */
@@ -134,10 +149,19 @@ static void place_player(int p)
     int own = p == 1 && lv->has_start2;                   /* split room: player 2 stands on their own start cell */
     int bx = own ? lv->sx2 : lv->sx, bz = own ? lv->sz2 : lv->sz;   /* the start cell */
     int x = bx, z = bz;                                               /* where this player ends up */
+    int found = 0;
     char face = own ? lv->face2 : lv->face;
-    for (int k = p && !own ? 1 : 0; k < 9; k++) {
+    for (int k = p && !own ? 1 : 0; k < 9 && !found; k++) {
         int cx = bx + NB[k][0], cz = bz + NB[k][1];
-        if (lv->map[cz][cx] == '.') { x = cx; z = cz; break; }
+        if (start_cell_ok(p, cx, cz)) { x = cx; z = cz; found = 1; }
+    }
+    if (!found) {                                         /* everything around the start is taken */
+        int best = 1 << 30;
+        for (int cz = 0; cz < ROOM_D; cz++)
+            for (int cx = 0; cx < ROOM_W; cx++) {
+                int d = (cx - bx) * (cx - bx) + (cz - bz) * (cz - bz);
+                if (d < best && start_cell_ok(p, cx, cz)) { x = cx; z = cz; best = d; }
+            }
     }
     Player *pl = &g_pl[p];
     pl->x = (float)x + 0.5f;
@@ -424,6 +448,8 @@ static void through_door(void)
 void game_action(int p, int act)
 {
     if (p < 0 || p >= MAXPLAYER || !g_pl[p].on) return;
+    /* aim again first: since the last tick the other player may have moved, joined or left (dropping something) */
+    game_find_target(p);
     switch (act) {
     case ACT_TAKE: take_or_place(p); break;
     case ACT_ROT_LEFT: rotate(p, -1); break;
@@ -452,17 +478,27 @@ void game_leave(int p)
 {
     Player *pl = &g_pl[p];
     if (!pl->on) return;
-    /* put what they carried on the floor under them or an empty cell around */
+    /* put what they carried on the free floor cell nearest to them (under them if it is free),
+     * never where someone who stays is standing */
     if (pl->carry >= 0) {
-        int px = (int)floorf(pl->x), pz = (int)floorf(pl->z);
-        for (int k = 0; k < 9; k++) {
-            int x = px + k % 3 - 1, z = pz + k / 3 - 1;
-            if (cell_free(x, z)) {
-                Obj *o = &g_world.obj[pl->carry];
-                o->x = x; o->z = z; o->held = 0;
-                g_world.objat[z][x] = pl->carry + 1;
-                break;
+        int bx = -1, bz = -1;
+        float best = 1e30f;
+        for (int z = 0; z < ROOM_D; z++)
+            for (int x = 0; x < ROOM_W; x++) {
+                float dx = (float)x + 0.5f - pl->x, dz = (float)z + 0.5f - pl->z;
+                if (dx * dx + dz * dz >= best || !cell_free(x, z)) continue;
+                int taken = 0;
+                for (int i = 0; i < MAXPLAYER; i++)
+                    taken |= i != p && g_pl[i].on && game_body_on_cell(&g_pl[i], x, z);
+                if (taken) continue;
+                bx = x;
+                bz = z;
+                best = dx * dx + dz * dz;
             }
+        if (bx >= 0) {
+            Obj *o = &g_world.obj[pl->carry];
+            o->x = bx; o->z = bz; o->held = 0;
+            g_world.objat[bz][bx] = pl->carry + 1;
         }
     }
     pl->on = 0;

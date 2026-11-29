@@ -92,7 +92,7 @@ static void csi(const unsigned char *p, int n, char fin)
         if (p[i] == ';') { np++; any = 0; continue; }
         if (p[i] >= '0' && p[i] <= '9') {
             if (!any) prm[np] = 0;
-            prm[np] = prm[np] * 10 + (p[i] - '0');
+            if (prm[np] < 1000000) prm[np] = prm[np] * 10 + (p[i] - '0');   /* a broken sequence's huge number */
             any = 1;
         }
     }
