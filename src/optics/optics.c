@@ -16,33 +16,19 @@ int g_nseg;
 #define BOX_HALF    0.30f   /* half width of a box: light stops at its surface */
 #define MAX_HOP     8       /* how many portals one beam may pass (light bouncing between two portals) */
 
+/* what one simulation pass works on */
+typedef struct {
+    World *w;                           /* the room; crystals, sensors and lifts record the light they get */
+    const Body *bodies;                 /* player bodies that block (low) light */
+    int nbody;
+} Scene;
+
 /* the other portal of the pair (NULL if none) */
-static const Obj *other_portal(const Obj *o)
+static const Obj *other_portal(const World *w, const Obj *o)
 {
-    for (int i = 0; i < g_nobj; i++)
-        if (g_obj[i].kind == O_PORTAL && &g_obj[i] != o && !g_obj[i].held) return &g_obj[i];
+    for (int i = 0; i < w->nobj; i++)
+        if (w->obj[i].kind == O_PORTAL && &w->obj[i] != o && !w->obj[i].held) return &w->obj[i];
     return NULL;
-}
-
-static Body g_body[8];                 /* bodies that block light in this pass */
-static int g_nbody;
-static int s_layer;                    /* height of the beam being traced: 0 low, 1 high (changed by light lifts) */
-
-static int beam_blocked(int x, int z)
-{
-    if (x < 0 || z < 0 || x >= ROOM_W || z >= ROOM_D) return 1;
-    int b = g_blk[1 + s_layer][z][x];                    /* the voxel row the beam runs through */
-    return b == B_WALL || b == B_DOOR || b == B_GATE;
-}
-static int is_glass(int x, int z)
-{
-    return x >= 0 && z >= 0 && x < ROOM_W && z < ROOM_D && g_blk[1 + s_layer][z][x] == B_GLASS;
-}
-
-static void add_seg(float x0, float z0, float x1, float z1, float r, float g, float b)
-{
-    if (g_nseg >= MAXSEG || fabsf(x1 - x0) + fabsf(z1 - z0) <= 1e-4f) return;   /* full, or too short to see */
-    g_seg[g_nseg++] = (Seg){ x0, z0, x1, z1, r, g, b, s_layer };
 }
 
 static void rot2(float *dx, float *dz, float a)
@@ -61,9 +47,27 @@ typedef struct {
     float sx, sz;                       /* where the current straight segment started */
     int cx, cz;                         /* current cell */
     float n;                            /* refractive index of the current cell: 1 air, 1.5 glass */
+    int layer;                          /* height: 0 low, 1 high (light lifts switch it) */
     int hops;                           /* portals and lifts passed */
     int depth;                          /* how many splits led here */
+    const Scene *scene;
 } Beam;
+
+/* the block the beam would run through in cell (x, z) at its height; outside the room counts as wall */
+static int block_at(const Beam *b, int x, int z)
+{
+    if (x < 0 || z < 0 || x >= ROOM_W || z >= ROOM_D) return B_WALL;
+    return b->scene->w->blk[1 + b->layer][z][x];
+}
+
+static int blocks_light(const Beam *b, int x, int z)
+{
+    int k = block_at(b, x, z);
+    return k == B_WALL || k == B_DOOR || k == B_GATE;
+}
+
+/* refractive index in cell (x, z) at the beam's height: 1.5 in glass, 1 elsewhere */
+static float index_at(const Beam *b, int x, int z) { return block_at(b, x, z) == B_GLASS ? 1.5f : 1.0f; }
 
 /* where the beam leaves its cell */
 typedef struct {
@@ -74,7 +78,12 @@ typedef struct {
     int nx, nz;                         /* the cell beyond */
 } Crossing;
 
-static void segment_to(const Beam *b, float x, float z) { add_seg(b->sx, b->sz, x, z, b->r, b->g, b->b); }
+/* the straight part from the segment start to (x, z) becomes a beam segment (output: g_seg) */
+static void segment_to(const Beam *b, float x, float z)
+{
+    if (g_nseg >= MAXSEG || fabsf(x - b->sx) + fabsf(z - b->sz) <= 1e-4f) return;   /* full, or too short to see */
+    g_seg[g_nseg++] = (Seg){ b->sx, b->sz, x, z, b->r, b->g, b->b, b->layer };
+}
 
 /* the beam goes on from (x, z): a new straight segment starts there */
 static void restart_at(Beam *b, float x, float z)
@@ -130,10 +139,10 @@ static float ray_hits_circle(float x, float z, float dx, float dz, const Body *b
 /* the nearest body the beam runs into before distance tmax, or -1. High beams pass over heads */
 static float body_in_the_way(const Beam *b, float tmax)
 {
-    if (s_layer) return -1;
+    if (b->layer) return -1;
     float nearest = -1;
-    for (int i = 0; i < g_nbody; i++) {
-        float t = ray_hits_circle(b->x, b->z, b->dx, b->dz, &g_body[i]);
+    for (int i = 0; i < b->scene->nbody; i++) {
+        float t = ray_hits_circle(b->x, b->z, b->dx, b->dz, &b->scene->bodies[i]);
         if (t >= 0 && t <= tmax && (nearest < 0 || t < nearest)) nearest = t;
     }
     return nearest;
@@ -142,8 +151,8 @@ static float body_in_the_way(const Beam *b, float tmax)
 /* a wall, door or gate beyond the crossing, or the gap between two wall corners */
 static int crossing_blocked(const Beam *b, const Crossing *c)
 {
-    if (beam_blocked(c->nx, c->nz)) return 1;
-    return c->axis == 2 && beam_blocked(b->cx + c->step_x, b->cz) && beam_blocked(b->cx, b->cz + c->step_z);
+    if (blocks_light(b, c->nx, c->nz)) return 1;
+    return c->axis == 2 && blocks_light(b, b->cx + c->step_x, b->cz) && blocks_light(b, b->cx, b->cz + c->step_z);
 }
 
 /* into or out of glass (index n2) at the crossing: Snell's law, or total internal reflection past the
@@ -220,13 +229,13 @@ static int meet_device(Beam *b, Obj *o)
         o->got[1] += b->g;
         o->got[2] += b->b;
         if (++b->hops > MAX_HOP) return STOP;
-        s_layer ^= 1;
+        b->layer ^= 1;
         restart_at(b, qx, qz);
         b->n = 1.0f;
         return GO_ON;
     }
     /* portal: go on from the same relative point of the paired portal, in the same direction */
-    const Obj *to = other_portal(o);
+    const Obj *to = other_portal(b->scene->w, o);
     if (!to || ++b->hops > MAX_HOP) return STOP;
     restart_at(b, (float)to->x + 0.5f + (qx - ccx), (float)to->z + 0.5f + (qz - ccz));
     b->cx = to->x;
@@ -263,7 +272,7 @@ static int centre_contact(const Beam *b, const Obj *o, float *qx, float *qz)
     return miss <= (o->kind == O_PRISM ? PRISM_REACH : OBJ_REACH);
 }
 
-static void beam(float x, float z, float dx, float dz, float r, float g, float b, int depth);
+static void beam(const Beam *from, float x, float z, float dx, float dz, float r, float g, float b);
 
 /* mirror: reflect (r = d - 2(d.n)n). Half mirror: half reflects as a new beam, half goes on */
 static void meet_mirror(Beam *b, const Obj *o, float qx, float qz)
@@ -274,9 +283,7 @@ static void meet_mirror(Beam *b, const Obj *o, float qx, float qz)
     float rdx = b->dx - 2 * dn * nnx, rdz = b->dz - 2 * dn * nnz;
     segment_to(b, qx, qz);
     if (o->kind == O_SPLIT) {
-        int layer = s_layer;
-        beam(qx, qz, rdx, rdz, b->r * 0.5f, b->g * 0.5f, b->b * 0.5f, b->depth + 1);
-        s_layer = layer;
+        beam(b, qx, qz, rdx, rdz, b->r * 0.5f, b->g * 0.5f, b->b * 0.5f);
         b->r *= 0.5f;
         b->g *= 0.5f;
         b->b *= 0.5f;
@@ -291,18 +298,15 @@ static void meet_mirror(Beam *b, const Obj *o, float qx, float qz)
 static int meet_prism(Beam *b, float qx, float qz)
 {
     segment_to(b, qx, qz);
-    int layer = s_layer;                                  /* the split beams start at this height */
     if (b->r > 0.02f) {
         float ex = b->dx, ez = b->dz;
         rot2(&ex, &ez, PI / 4);
-        beam(qx, qz, ex, ez, b->r, 0, 0, b->depth + 1);
-        s_layer = layer;
+        beam(b, qx, qz, ex, ez, b->r, 0, 0);
     }
     if (b->b > 0.02f) {
         float ex = b->dx, ez = b->dz;
         rot2(&ex, &ez, -PI / 4);
-        beam(qx, qz, ex, ez, 0, 0, b->b, b->depth + 1);
-        s_layer = layer;
+        beam(b, qx, qz, ex, ez, 0, 0, b->b);
     }
     if (b->g <= 0.02f) return STOP;
     b->r = b->b = 0;
@@ -347,17 +351,20 @@ static int meet_optic(Beam *b, Obj *o)
 
 static int meet_object(Beam *b, Obj *o)
 {
-    if (s_layer && o->kind != O_LIFT) return GO_ON;      /* high beams pass over every object but lifts */
+    if (b->layer && o->kind != O_LIFT) return GO_ON;      /* high beams pass over every object but lifts */
     if (o->kind >= O_SENSOR) return meet_device(b, o);   /* sensors, portals, boxes, lifts */
     return meet_optic(b, o);
 }
 
-/* follow one beam cell by cell from (x, z); recurse only where it splits */
-static void beam(float x, float z, float dx, float dz, float r, float g, float b, int depth)
+/* Follow one beam cell by cell from (x, z); recurse only where it splits.
+ * from: the beam it comes from (its scene and height); this one is a split deeper */
+static void beam(const Beam *from, float x, float z, float dx, float dz, float r, float g, float b)
 {
+    int depth = from->depth + 1;
     if (depth > 28 || r + g + b < 0.05f || g_nseg >= MAXSEG) return;
-    Beam bm = { x, z, dx, dz, r, g, b, x, z, (int)floorf(x), (int)floorf(z), 1.0f, 0, depth };
-    bm.n = is_glass(bm.cx, bm.cz) ? 1.5f : 1.0f;
+    Beam bm = { x, z, dx, dz, r, g, b, x, z, (int)floorf(x), (int)floorf(z), 1.0f, from->layer, 0, depth, from->scene };
+    bm.n = index_at(&bm, bm.cx, bm.cz);
+    World *w = bm.scene->w;
 
     for (int step = 0; step < 400; step++) {
         Crossing c = next_crossing(&bm);
@@ -370,15 +377,15 @@ static void beam(float x, float z, float dx, float dz, float r, float g, float b
             segment_to(&bm, c.bx, c.bz);
             return;
         }
-        float n2 = is_glass(c.nx, c.nz) ? 1.5f : 1.0f;
+        float n2 = index_at(&bm, c.nx, c.nz);
         if (n2 != bm.n && cross_glass_boundary(&bm, &c, n2)) continue;   /* reflected inside the glass */
 
         bm.x = c.bx;
         bm.z = c.bz;
         bm.cx = c.nx;
         bm.cz = c.nz;
-        int oi = g_objat[bm.cz][bm.cx];
-        if (oi && meet_object(&bm, &g_obj[oi - 1]) == STOP) return;
+        int oi = w->objat[bm.cz][bm.cx];
+        if (oi && meet_object(&bm, &w->obj[oi - 1]) == STOP) return;
     }
     segment_to(&bm, bm.x, bm.z);
 }
@@ -392,37 +399,39 @@ static int crystal_ok(const Obj *o)
     return 1;
 }
 
-int optics_simulate(const Body *bodies, int nbody)
+int optics_simulate(World *w, const Body *bodies, int nbody)
 {
-    g_nbody = nbody < 0 ? 0 : nbody > 8 ? 8 : nbody;
-    for (int i = 0; i < g_nbody; i++) g_body[i] = bodies[i];
+    Scene scene = { w, bodies, nbody < 0 ? 0 : nbody };
     g_nseg = 0;
-    for (int i = 0; i < g_nobj; i++) memset(g_obj[i].got, 0, sizeof g_obj[i].got);
-    for (int i = 0; i < g_nobj; i++)
-        if (g_obj[i].kind == O_EMIT) {
-            Obj *o = &g_obj[i];
-            s_layer = 0;                                  /* emitters shoot low beams */
-            float dx = cosf((float)o->rot * PI / 4), dz = sinf((float)o->rot * PI / 4);
-            float x = (float)o->x + 0.5f + dx * 0.3f, z = (float)o->z + 0.5f + dz * 0.3f;   /* from the nozzle */
-            beam(x, z, dx, dz, o->col[0], o->col[1], o->col[2], 0);
-        }
+    for (int i = 0; i < w->nobj; i++) memset(w->obj[i].got, 0, sizeof w->obj[i].got);
+    for (int i = 0; i < w->nobj; i++) {
+        const Obj *o = &w->obj[i];
+        if (o->kind != O_EMIT) continue;
+        Beam source = { .layer = 0, .depth = -1, .scene = &scene };   /* emitters shoot low beams */
+        float dx = cosf((float)o->rot * PI / 4), dz = sinf((float)o->rot * PI / 4);
+        float x = (float)o->x + 0.5f + dx * 0.3f, z = (float)o->z + 0.5f + dz * 0.3f;   /* from the nozzle */
+        beam(&source, x, z, dx, dz, o->col[0], o->col[1], o->col[2]);
+    }
     int all = 1, n = 0;
-    for (int i = 0; i < g_nobj; i++)
-        if (g_obj[i].kind == O_SENSOR) g_obj[i].lit = g_obj[i].got[0] + g_obj[i].got[1] + g_obj[i].got[2] > 0.3f;
-    for (int i = 0; i < g_nobj; i++)
-        if (g_obj[i].kind == O_CRYSTAL) {
-            g_obj[i].lit = crystal_ok(&g_obj[i]);
-            all &= g_obj[i].lit;
-            n++;
-        }
+    for (int i = 0; i < w->nobj; i++) {
+        Obj *o = &w->obj[i];
+        if (o->kind == O_SENSOR) o->lit = o->got[0] + o->got[1] + o->got[2] > 0.3f;
+        if (o->kind != O_CRYSTAL) continue;
+        o->lit = crystal_ok(o);
+        all &= o->lit;
+        n++;
+    }
     return n > 0 && all;
 }
 
-int optics_count_lit(int *total)
+int optics_count_lit(const World *w, int *total)
 {
     int n = 0, t = 0;
-    for (int i = 0; i < g_nobj; i++)
-        if (g_obj[i].kind == O_CRYSTAL) { t++; n += g_obj[i].lit; }
+    for (int i = 0; i < w->nobj; i++) {
+        if (w->obj[i].kind != O_CRYSTAL) continue;
+        t++;
+        n += w->obj[i].lit;
+    }
     *total = t;
     return n;
 }

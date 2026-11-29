@@ -40,7 +40,7 @@ static void prepare_room(const Options *o)
         for (int t = 0; t < o->guide_ticks; t++) game_tick(1.0f / 30);
         if (o->check) printf("hint: %s\n", p0->msg);
     }
-    if (o->select >= 0 && o->select < g_nobj) p0->tobj = o->select;
+    if (o->select >= 0 && o->select < g_world.nobj) p0->tobj = o->select;
 }
 
 /* the carried-object window's 3D icon of one object, alone */
@@ -49,7 +49,7 @@ static void shot_icon(const Options *o)
     for (int y = 0; y < ICON_H; y++)
         for (int x = 0; x < ICON_W; x++) g_pix[y][x] = 0;
     const Player *p0 = &g_pl[0];
-    renderer_icon(o->icon, 0, 0, ICON_W, ICON_H, 1, p0->fp ? p0->yaw : cam_yaw);
+    renderer_icon(&g_world, o->icon, 0, 0, ICON_W, ICON_H, 1, p0->fp ? p0->yaw : g_cam.yaw);
     renderer_write_png(o->shot, ICON_W, ICON_H, 1);
     printf("wrote %s (icon of object %d)\n", o->shot, o->icon);
 }

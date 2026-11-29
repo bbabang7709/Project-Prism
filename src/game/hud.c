@@ -250,7 +250,7 @@ static void draw_scene(int frame, const Player *me, const Layout *L)
         int cw = g_quad ? 2 : 1;                          /* pixels per cell across */
         int px = (L->carry_x + 1) * cw, py = (L->carry_y + 1) * 2;      /* inside the frame */
         int pw = (L->carry_w - 2) * cw, ph = (L->carry_h - 2) * 2;
-        renderer_icon(me->carry, px, py, pw, ph, view.paspect, me->fp ? me->yaw : cam_yaw);
+        renderer_icon(view.world, me->carry, px, py, pw, ph, view.paspect, me->fp ? me->yaw : g_cam.yaw);
     }
     hud_blit(256);
 }
@@ -263,10 +263,10 @@ static void draw_end_screen(void)
     ui_center(by, UI_OK, UI_CLEAR, "모든 방을 풀었어요");
     ui_center(by + 1, UI_DIM, UI_CLEAR, "빛의 신전을 빠져나왔습니다");
     ui_hline(cx - 22, by + 3, 44, UI_LINE, UI_CLEAR);
-    int sec = g_ticks / 30;
+    int sec = g_play.ticks / 30;
     char value[3][32];
     snprintf(value[0], sizeof value[0], "%d:%02d", sec / 60, sec % 60);
-    snprintf(value[1], sizeof value[1], "%d번", g_total_moves);
+    snprintf(value[1], sizeof value[1], "%d번", g_play.total_moves);
     snprintf(value[2], sizeof value[2], "%d개", g_nlevels);
     static const char *LABEL[3] = { "걸린 시간", "조작 횟수", "푼 방" };
     for (int i = 0; i < 3; i++) {
@@ -293,11 +293,11 @@ static uint32_t crystal_mark_colour(const Obj *o)
 static int draw_room_panel(void)
 {
     const Level *lv = &g_levels[g_cur_level];
-    int total, lit = optics_count_lit(&total);
+    int total, lit = optics_count_lit(&g_world, &total);
     char of[16] = "", count[16];
     if (g_nlevels > 1) snprintf(of, sizeof of, " / %d", g_nlevels);
     snprintf(count, sizeof count, " %d/%d", lit, total);
-    const char *door = g_solved ? "문 열림" : "문 닫힘";
+    const char *door = g_play.solved ? "문 열림" : "문 닫힘";
     int w1 = 2 + term_str_w(of) + 3 + term_str_w(lv->name) + (lv->coop ? 6 : 0);
     int w2 = total + term_str_w(count) + 5 + term_str_w(door);
     int bw = (w1 > w2 ? w1 : w2) + 4;
@@ -309,12 +309,12 @@ static int draw_room_panel(void)
     if (lv->coop) ui_text(x + 2, 2, UI_COOP, UI_CLEAR, "2인");
 
     x = 3;
-    for (int i = 0; i < g_nobj; i++)
-        if (g_obj[i].kind == O_CRYSTAL)
-            x += ui_text(x, 3, crystal_mark_colour(&g_obj[i]), UI_CLEAR, "%s", g_obj[i].lit ? "◆" : "◇");
+    for (int i = 0; i < g_world.nobj; i++)
+        if (g_world.obj[i].kind == O_CRYSTAL)
+            x += ui_text(x, 3, crystal_mark_colour(&g_world.obj[i]), UI_CLEAR, "%s", g_world.obj[i].lit ? "◆" : "◇");
     x += ui_text(x, 3, UI_DIM, UI_CLEAR, "%s", count) + 2;
     x += ui_text(x, 3, UI_FAINT, UI_CLEAR, "·") + 2;
-    ui_text(x, 3, g_solved ? UI_OK : UI_DIM, UI_CLEAR, "%s", door);
+    ui_text(x, 3, g_play.solved ? UI_OK : UI_DIM, UI_CLEAR, "%s", door);
     return 1 + bw;
 }
 
@@ -337,7 +337,7 @@ static int draw_status_panel(const Player *me, int fps, const char *net, int roo
 /* just above the help line: what you hold or aim at, with the keys that act on it */
 static void draw_prompt(const Player *me, int y)
 {
-    const Obj *o = me->carry >= 0 ? &g_obj[me->carry] : me->tobj >= 0 ? &g_obj[me->tobj] : NULL;
+    const Obj *o = me->carry >= 0 ? &g_world.obj[me->carry] : me->tobj >= 0 ? &g_world.obj[me->tobj] : NULL;
     if (!o) return;
     static const char *PUT[] = { "F", "내려놓기", "Q E", "돌리기" }, *TAKE[] = { "F", "들기", "Q E", "돌리기" };
     int turns = o->kind == O_MIRROR || o->kind == O_SPLIT;
@@ -367,7 +367,7 @@ static void draw_prompt(const Player *me, int y)
 /* frame and label around the carried object's 3D icon */
 static void draw_carry_frame(const Player *me, const Layout *L)
 {
-    const Obj *o = &g_obj[me->carry];
+    const Obj *o = &g_world.obj[me->carry];
     int label_y = L->carry_y + L->carry_h - 1;
     ui_border(L->carry_x, L->carry_y, L->carry_w, L->carry_h, UI_LINE, UI_PANEL, "손에 든 것");
     if (o->kind == O_MIRROR || o->kind == O_SPLIT)
@@ -421,7 +421,7 @@ static void draw_toast(const Player *me, int room_right, int status_left)
     int width, n = split_lines(me->msg, lines, &width);
     int w = width + 6, x = g_cols / 2 - w / 2, y = 1;
     if (x < room_right + 1 || x + w > status_left - 1) y = 6;
-    uint32_t accent = g_solved ? UI_OK : me->hint_t > 0 ? UI_GOLD : UI_ACCENT;
+    uint32_t accent = g_play.solved ? UI_OK : me->hint_t > 0 ? UI_GOLD : UI_ACCENT;
     ui_shade(x, y, w, n + 2, 225);
     for (int i = 0; i < n + 2; i++) ui_text(x, y + i, accent, UI_CLEAR, "▌");
     for (int i = 0; i < n; i++) ui_text(x + 3, y + 1 + i, i == 0 && n > 1 ? accent : UI_TEXT, UI_CLEAR, "%s", lines[i]);
@@ -454,7 +454,7 @@ void hud_draw(int frame, int fps, const char *net)
     const Player *me = &g_pl[g_me];
     Layout L = hud_layout(me);
     draw_scene(frame, me, &L);
-    if (g_cleared) {
+    if (g_play.cleared) {
         draw_end_screen();
         term_present();
         return;

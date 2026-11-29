@@ -6,7 +6,7 @@
  *   0                 background
  *   b*8 + axis*2 + s + 1   block face (b: B_*, axis: 0 x / 1 y / 2 z, s: 1 if the normal is positive), at most 70
  *   99 - who          player bodies (99, 98) and the hint guide (97)
- *   100 + g_objat     objects (= 101 + object number)
+ *   100 + objat             objects (= 101 + object number)
  */
 #ifndef PRISM_RENDERER_RAYCAST_H
 #define PRISM_RENDERER_RAYCAST_H
@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include "common/config.h"
 #include "common/types.h"
+#include "world/world.h"
 
 /* values fixed for one frame: the main thread fills them, then the workers only read them after the barrier */
 typedef struct {
@@ -29,7 +30,7 @@ typedef struct {
 
 /* copy this frame's beam segments and the player bodies to draw.
  * Called by the main thread before it wakes the workers (barrier). */
-void raycast_prepare(const Seg *seg, int nseg, const Body *body, int nbody, float cam_y);
+void raycast_prepare(const World *world, const Seg *seg, int nseg, const Body *body, int nbody, float cam_y);
 
 static inline uint32_t pack(float r, float g, float b)
 {
@@ -54,6 +55,6 @@ void raycast_rows(int first, int step);
 void raycast_aa_rows(int first, int step);
 
 /* one object alone, seen from direction yaw, into g_pix (x0, y0, w x h); main thread only */
-void raycast_icon(int obj, int x0, int y0, int w, int h, float paspect, float yaw);
+void raycast_icon(const World *world, int obj, int x0, int y0, int w, int h, float paspect, float yaw);
 
 #endif

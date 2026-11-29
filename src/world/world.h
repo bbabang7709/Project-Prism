@@ -3,9 +3,9 @@
  *
  * Ownership
  *   g_levels the rooms read from level files; filled by world_load_levels / world_use_builtin.
- *   g_blk    written by load_level and world_set_door; other modules only read it.
- *   g_obj    position and angle (x, z, rot, held) belong to the game; got and lit to the light simulation.
- *   g_objat  object number + 1 (0 = empty cell); written by load_level and the game (take/place).
+ *   g_world.blk    written by load_level and world_set_door; other modules only read it.
+ *   g_world.obj    position and angle (x, z, rot, held) belong to the game; got and lit to the light simulation.
+ *   g_world.objat  object number + 1 (0 = empty cell); written by load_level and the game (take/place).
  *
  * Level file format (.lvl files in the levels folder; rooms 1, 2, ... in file name order)
  *   # comment            lines starting with # before the map
@@ -80,9 +80,19 @@ extern const float CHAN_COL[4][3];       /* colour of each link number (0 cyan, 
 extern Level g_levels[MAXLEVEL];
 extern int g_nlevels, g_cur_level;       /* number of rooms, current room (from 0) */
 
-extern uint8_t g_blk[ROOM_H][ROOM_D][ROOM_W];
-extern Obj g_obj[MAXOBJ];
-extern int g_nobj, g_objat[ROOM_D][ROOM_W];
+/*
+ * The room being played: built from a Level by load_level, then changed by the game
+ * (objects taken and put down, doors, plates and gates). Optics and the renderer get it as a pointer.
+ */
+typedef struct {
+    uint8_t blk[ROOM_H][ROOM_D][ROOM_W];  /* B_* voxels: row 0 floor, rows 1-2 person high, row 3 wall tops */
+    Obj obj[MAXOBJ];
+    int nobj;
+    int objat[ROOM_D][ROOM_W];            /* object number + 1 standing on each cell (0: none) */
+    signed char chan[ROOM_D][ROOM_W];     /* link number 0-3 of plates, sensors and gates */
+} World;
+
+extern World g_world;                     /* the room on screen */
 
 /* read the *.lvl files in dir in name order.
  * Returns the number of rooms: 0 if the folder is missing, -1 with "file:line: reason" in err if a file is wrong */

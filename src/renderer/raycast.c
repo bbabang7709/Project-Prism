@@ -26,9 +26,11 @@ static float s_seg_oy[MAXSEG];
 static float s_segy[MAXSEG];            /* height of each beam: BEAM_Y or BEAM_Y + LAYER_DY */
 static float s_glow[MAXOBJ][6];         /* portals and lit sensors tint their surroundings: x, z, strength, r, g, b */
 static int s_nglow;
+static const World *s_world;            /* the room being drawn (the View's, set once per frame) */
 
-void raycast_prepare(const Seg *seg, int nseg, const Body *body, int nbody, float cam_y)
+void raycast_prepare(const World *world, const Seg *seg, int nseg, const Body *body, int nbody, float cam_y)
 {
+    s_world = world;
     s_nseg = nseg < 0 ? 0 : nseg > MAXSEG ? MAXSEG : nseg;
     memcpy(s_seg, seg, sizeof *seg * (size_t)s_nseg);
     for (int i = 0; i < s_nseg; i++) {
@@ -41,8 +43,8 @@ void raycast_prepare(const Seg *seg, int nseg, const Body *body, int nbody, floa
      * instead of once per pixel */
     for (int i = 0; i < s_nbody; i++) s_body_oy[i] = s_body[i].y > 0 ? cam_y - s_body[i].y : cam_y;
     s_nglow = 0;
-    for (int i = 0; i < g_nobj; i++) {
-        const Obj *o = &g_obj[i];
+    for (int i = 0; i < s_world->nobj; i++) {
+        const Obj *o = &s_world->obj[i];
         if (o->held || !(o->kind == O_PORTAL || (o->kind == O_SENSOR && o->lit))) continue;
         float k = o->kind == O_PORTAL ? 0.3f : 0.6f;
         float *gl = s_glow[s_nglow++];
@@ -214,8 +216,8 @@ static void surface_light(float px, float py, float pz, float nx, float ny, floa
         f *= f * 0.9f;
         *lr += s->r * f; *lg += s->g * f; *lb += s->b * f;
     }
-    for (int i = 0; i < g_nobj; i++) {
-        const Obj *o = &g_obj[i];
+    for (int i = 0; i < s_world->nobj; i++) {
+        const Obj *o = &s_world->obj[i];
         if (o->kind != O_CRYSTAL && o->kind != O_EMIT) continue;
         float k = o->kind == O_EMIT ? 0.35f : o->lit ? 1.1f : 0.08f;
         float dx = px - ((float)o->x + 0.5f), dy = py - 1.6f, dz = pz - ((float)o->z + 0.5f);
@@ -259,7 +261,7 @@ static void floor_trace(float px, float pz, float fw, float *lr, float *lg, floa
 static inline int ao_solid(int x, int z)
 {
     if ((unsigned)x >= ROOM_W || (unsigned)z >= ROOM_D) return 1;
-    int b = g_blk[1][z][x];
+    int b = s_world->blk[1][z][x];
     return b == B_WALL || b == B_DOOR || b == B_GATE;
 }
 
@@ -289,7 +291,7 @@ static float floor_occlusion(float hx, float hz, int x, int z)
     for (int dz = -1; dz <= 1; dz++)                         /* objects stand on a base of radius ~0.4 */
         for (int dx = -1; dx <= 1; dx++) {
             int ox = x + dx, oz = z + dz;
-            if ((unsigned)ox >= ROOM_W || (unsigned)oz >= ROOM_D || !g_objat[oz][ox]) continue;
+            if ((unsigned)ox >= ROOM_W || (unsigned)oz >= ROOM_D || !s_world->objat[oz][ox]) continue;
             float ex = hx - ((float)ox + 0.5f), ez = hz - ((float)oz + 0.5f);
             occ += 0.7f * ao_fall(fmaxf(sqrtf(ex * ex + ez * ez) - 0.3f, 0), 0.32f);
         }
@@ -517,7 +519,7 @@ static int walk_next(Walk *w)
 /* the block as the camera sees it: in top-down view walls on the camera side are cut away to see inside */
 static int visible_block(const Frame *F, const Walk *w)
 {
-    int b = g_blk[w->y][w->z][w->x];
+    int b = s_world->blk[w->y][w->z][w->x];
     if (b == B_WALL && w->y >= 2 && !F->fp && near_wall(F, w->x, w->z)) return B_AIR;
     return b;
 }
@@ -630,7 +632,7 @@ static Rgb wall_colour(const Walk *w, const Face *f)
 
 static Rgb block_colour(int b, const Walk *w, const Face *f)
 {
-    int link = g_levels[g_cur_level].chan[w->z][w->x] & 3;
+    int link = s_world->chan[w->z][w->x];
     switch (b) {
     case B_FLOOR: return floor_colour(w, f);
     case B_DOOR: return door_colour(f);
@@ -683,9 +685,9 @@ static void shade_glass(const Frame *F, const Ray *r, float t, Acc *acc)
 /* the object to sphere-trace in this cell: objects stand in row 1, a lift also reaches row 2 */
 static const Obj *object_in_cell(int x, int y, int z)
 {
-    int oi = g_objat[z][x];
+    int oi = s_world->objat[z][x];
     if (!oi) return NULL;
-    const Obj *o = &g_obj[oi - 1];
+    const Obj *o = &s_world->obj[oi - 1];
     return y == 1 || (y == 2 && o->kind == O_LIFT) ? o : NULL;
 }
 
@@ -889,7 +891,7 @@ static float march(const Frame *F, const Ray *r, Acc *acc, uint16_t *id)
         const Obj *o = object_in_cell(w.x, w.y, w.z);
         float t;
         if (o && shade_object(F, r, o, &w, acc, &t)) {
-            *id = (uint16_t)(100 + g_objat[w.z][w.x]);
+            *id = (uint16_t)(100 + s_world->objat[w.z][w.x]);
             return t;
         }
         if (!walk_next(&w)) break;
@@ -1048,10 +1050,10 @@ static void icon_material(const Obj *o, int mat, float ny, float *r, float *g, f
  * mirror shows the angle it has in the room). Sphere tracing of the same shapes the room uses.
  * Called on the main thread after renderer_draw, while the workers wait.
  */
-void raycast_icon(int obj, int x0, int y0, int w, int h, float paspect, float yaw)
+void raycast_icon(const World *world, int obj, int x0, int y0, int w, int h, float paspect, float yaw)
 {
-    if (obj < 0 || obj >= g_nobj || w < 4 || h < 4) return;
-    const Obj *o = &g_obj[obj];
+    if (obj < 0 || obj >= world->nobj || w < 4 || h < 4) return;
+    const Obj *o = &world->obj[obj];
     float tall = o->kind == O_LIFT ? 1.75f : 1.0f;              /* lifts reach the high beam */
     float pitch = -0.42f;                                 /* looking a little down on it */
     float cyw = cosf(yaw), syw = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);

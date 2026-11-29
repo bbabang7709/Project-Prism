@@ -25,9 +25,9 @@ static struct {
 
 static int guide_walkable(int x, int z)
 {
-    if ((unsigned)x >= ROOM_W || (unsigned)z >= ROOM_D || g_objat[z][x]) return 0;
-    int f = g_blk[0][z][x];
-    return (f == B_FLOOR || f == B_PLATE || f == B_PLATE_ON) && g_blk[1][z][x] == B_AIR;
+    if ((unsigned)x >= ROOM_W || (unsigned)z >= ROOM_D || g_world.objat[z][x]) return 0;
+    int f = g_world.blk[0][z][x];
+    return (f == B_FLOOR || f == B_PLATE || f == B_PLATE_ON) && g_world.blk[1][z][x] == B_AIR;
 }
 
 /* goal cells: next to the hinted object, or the hinted cell itself (or next to it if it is not walkable) */
@@ -42,9 +42,9 @@ static int guide_goal(int x, int z)
 static void guide_start(const Player *me)
 {
     s_guide.on = 0;
-    if (me->hint_obj >= 0 && me->hint_obj < g_nobj && !g_obj[me->hint_obj].held) {
-        s_guide.tx = g_obj[me->hint_obj].x;               /* go to the marked object */
-        s_guide.tz = g_obj[me->hint_obj].z;
+    if (me->hint_obj >= 0 && me->hint_obj < g_world.nobj && !g_world.obj[me->hint_obj].held) {
+        s_guide.tx = g_world.obj[me->hint_obj].x;               /* go to the marked object */
+        s_guide.tz = g_world.obj[me->hint_obj].z;
     } else if (me->hint_x >= 0) {                         /* or to the marked cell */
         s_guide.tx = me->hint_x;
         s_guide.tz = me->hint_z;
