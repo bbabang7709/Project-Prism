@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include "common/config.h"
 #include "common/types.h"
+#include "world/world.h"
 
 typedef struct {
     int fp;                           /* 1: first person (player's eye), 0: top-down */
@@ -27,6 +28,7 @@ typedef struct {
     int nbody;
     float paspect;                    /* pixel height/width ratio (0 means 1: square). Terminal quadrant blocks: 2 */
     float py;                         /* first person: jump height added to the eye height */
+    const World *world;               /* the room: blocks, objects, link colours */
 } View;
 
 /* the result: H rows from the top, W columns from the left (0xRRGGBB) */
@@ -49,7 +51,7 @@ void renderer_draw(const View *v, int W, int H, int frame);
 
 /* draw object number obj alone (a small 3D icon) into g_pix (x0, y0, w x h), seen from direction yaw.
  * Call after renderer_draw, on the same thread */
-void renderer_icon(int obj, int x0, int y0, int w, int h, float paspect, float yaw);
+void renderer_icon(const World *world, int obj, int x0, int y0, int w, int h, float paspect, float yaw);
 
 /* save the W x H area of g_pix, scaled up scale times, as PPM (P6) */
 void renderer_write_ppm(const char *path, int W, int H, int scale);

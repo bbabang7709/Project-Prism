@@ -42,7 +42,8 @@ int game_solve(void)
 {
     int mirror[SOLVE_MAX_MIRRORS], n = 0;
     for (int i = 0; i < g_world.nobj && n < SOLVE_MAX_MIRRORS; i++)   /* more mirrors keep their file angle */
-        if (g_world.obj[i].movable && (g_world.obj[i].kind == O_MIRROR || g_world.obj[i].kind == O_SPLIT)) mirror[n++] = i;
+        if (g_world.obj[i].movable && (g_world.obj[i].kind == O_MIRROR || g_world.obj[i].kind == O_SPLIT))
+            mirror[n++] = i;
     long total = 1;
     for (int i = 0; i < n; i++) total *= 8;
     for (long c = 0; c < total; c++) {

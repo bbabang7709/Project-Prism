@@ -241,7 +241,8 @@ static void undo(int p)
             return;
         }
     for (int i = 0; i < g_world.nobj; i++) {
-        if (u->held[i] || (u->x[i] == g_world.obj[i].x && u->z[i] == g_world.obj[i].z && !g_world.obj[i].held)) continue;
+        const Obj *o = &g_world.obj[i];
+        if (u->held[i] || (u->x[i] == o->x && u->z[i] == o->z && !o->held)) continue;   /* stays where it is */
         for (int k = 0; k < MAXPLAYER; k++)
             if (g_pl[k].on && game_body_on_cell(&g_pl[k], u->x[i], u->z[i])) {
                 int kind = g_world.obj[i].kind;
@@ -268,8 +269,9 @@ static void undo(int p)
 
 static int cell_free(int x, int z)
 {
-    return x > 0 && z > 0 && x < ROOM_W - 1 && z < ROOM_D - 1 && g_world.blk[1][z][x] == B_AIR && !g_world.objat[z][x] &&
-           g_levels[g_cur_level].map[z][x] != '=';       /* nothing can be placed on an open gate cell */
+    if (x <= 0 || z <= 0 || x >= ROOM_W - 1 || z >= ROOM_D - 1) return 0;
+    if (g_world.blk[1][z][x] != B_AIR || g_world.objat[z][x]) return 0;
+    return g_levels[g_cur_level].map[z][x] != '=';        /* nothing can be placed on an open gate cell */
 }
 
 /* with self's body (circle) at (x, z), does it overlap a wall, glass, an object cell or another player */
@@ -609,7 +611,7 @@ void game_view(View *v)
         if (me->hint_x >= 0) { tx = me->hint_x; tz = me->hint_z; }
     }
     *v = (View){ me->fp, me->x, me->z, me->yaw, me->pitch, cam_yaw, cam_pitch, cam_dist, tx, tz, sel,
-                 g_seg, g_nseg, bodies, n, 1, me->y };
+                 g_seg, g_nseg, bodies, n, 1, me->y, &g_world };
 }
 
 /* English names of the movable kinds for the --check output (kept stable: make test compares it) */

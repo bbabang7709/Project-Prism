@@ -232,9 +232,11 @@ static void verify(void)
     } else if (game_solve()) {
         char sol[160] = "";
         size_t n = 0;
-        for (int i = 0; i < g_world.nobj && n < sizeof sol - 24; i++)
-            if (g_world.obj[i].kind == O_MIRROR || g_world.obj[i].kind == O_SPLIT)
-                n += (size_t)snprintf(sol + n, sizeof sol - n, " (%d,%d)→%d", g_world.obj[i].x, g_world.obj[i].z, g_world.obj[i].rot);
+        for (int i = 0; i < g_world.nobj && n < sizeof sol - 24; i++) {
+            const Obj *o = &g_world.obj[i];
+            if (o->kind == O_MIRROR || o->kind == O_SPLIT)
+                n += (size_t)snprintf(sol + n, sizeof sol - n, " (%d,%d)→%d", o->x, o->z, o->rot);
+        }
         msg("풀 수 있어요! 정답 각도:%s", sol);
     } else {
         msg("거울 각도만으로는 풀 수 없어요 (물체를 옮겨야 풀리거나, 풀 수 없는 방)");
@@ -352,7 +354,9 @@ void editor_draw(int frame)
     v.cam_yaw = cam_yaw; v.cam_pitch = cam_pitch; v.cam_dist = cam_dist;
     v.tx = s_cx; v.tz = s_cz;                             /* mark the cursor cell */
     v.sel_obj = g_world.objat[s_cz][s_cx] - 1;                  /* yellow outline on the object at the cursor */
-    v.seg = g_seg; v.nseg = g_nseg;
+    v.seg = g_seg;
+    v.nseg = g_nseg;
+    v.world = &g_world;
     /* show people on the start cells (player 2's start in player 2's colour) */
     static Body start[2];
     start[0] = (Body){ (float)s_lv.sx + 0.5f, (float)s_lv.sz + 0.5f, 0, 0 };

@@ -250,7 +250,7 @@ static void draw_scene(int frame, const Player *me, const Layout *L)
         int cw = g_quad ? 2 : 1;                          /* pixels per cell across */
         int px = (L->carry_x + 1) * cw, py = (L->carry_y + 1) * 2;      /* inside the frame */
         int pw = (L->carry_w - 2) * cw, ph = (L->carry_h - 2) * 2;
-        renderer_icon(me->carry, px, py, pw, ph, view.paspect, me->fp ? me->yaw : cam_yaw);
+        renderer_icon(view.world, me->carry, px, py, pw, ph, view.paspect, me->fp ? me->yaw : cam_yaw);
     }
     hud_blit(256);
 }
