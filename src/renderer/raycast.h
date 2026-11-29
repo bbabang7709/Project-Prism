@@ -6,7 +6,7 @@
  *   0                 background
  *   b*8 + axis*2 + s + 1   block face (b: B_*, axis: 0 x / 1 y / 2 z, s: 1 if the normal is positive), at most 70
  *   99 - who          player bodies (99, 98) and the hint guide (97)
- *   100 + g_objat     objects (= 101 + object number)
+ *   100 + g_world.objat     objects (= 101 + object number)
  */
 #ifndef PRISM_RENDERER_RAYCAST_H
 #define PRISM_RENDERER_RAYCAST_H

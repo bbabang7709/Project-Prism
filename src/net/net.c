@@ -173,10 +173,10 @@ static int send_state(int fd, int to)
     put16(&w, (unsigned)p->msg_seq & 0xFFFF);
     put16(&w, (unsigned)ml);                              /* messages may be several lines (room introductions) */
     putbytes(&w, p->msg, ml);
-    put8(&w, (unsigned)g_nobj);
-    for (int i = 0; i < g_nobj; i++) {
-        put8(&w, (unsigned)g_obj[i].x); put8(&w, (unsigned)g_obj[i].z);
-        put8(&w, (unsigned)g_obj[i].rot); put8(&w, (unsigned)g_obj[i].held);
+    put8(&w, (unsigned)g_world.nobj);
+    for (int i = 0; i < g_world.nobj; i++) {
+        put8(&w, (unsigned)g_world.obj[i].x); put8(&w, (unsigned)g_world.obj[i].z);
+        put8(&w, (unsigned)g_world.obj[i].rot); put8(&w, (unsigned)g_world.obj[i].held);
     }
     return send_msg(fd, M_STATE, &w);
 }
@@ -228,9 +228,9 @@ static int player_state_ok(const Player *p, float yaw, float pitch)
     if (!finite_f(p->x) || !finite_f(p->z) || !finite_f(p->y) || !finite_f(yaw) || !finite_f(pitch)) return 0;
     if (p->y < 0 || p->y > JUMP_MAX) return 0;
     if (p->x < 0 || p->z < 0 || p->x > ROOM_W || p->z > ROOM_D) return 0;
-    if (p->carry < -1 || p->carry >= g_nobj || p->tobj < -1 || p->tobj >= g_nobj) return 0;
+    if (p->carry < -1 || p->carry >= g_world.nobj || p->tobj < -1 || p->tobj >= g_world.nobj) return 0;
     if (p->tx < -1 || p->tx >= ROOM_W || p->tz < -1 || p->tz >= ROOM_D) return 0;
-    if (p->hint_obj < -1 || p->hint_obj >= g_nobj) return 0;
+    if (p->hint_obj < -1 || p->hint_obj >= g_world.nobj) return 0;
     if (p->hint_x < -1 || p->hint_x >= ROOM_W || p->hint_z < -1 || p->hint_z >= ROOM_D) return 0;
     return p->tut <= TUT_STEPS;
 }
@@ -271,13 +271,13 @@ static void apply_state(Rd *r)
     getbytes(r, msg, ml);
     msg[ml] = 0;
     int nobj = (int)get8(r);
-    if (r->bad || level != g_cur_level || nobj != g_nobj) { r->bad = 1; return; }
-    memset(g_objat, 0, sizeof g_objat);
+    if (r->bad || level != g_cur_level || nobj != g_world.nobj) { r->bad = 1; return; }
+    memset(g_world.objat, 0, sizeof g_world.objat);
     for (int i = 0; i < nobj; i++) {
-        Obj *o = &g_obj[i];
+        Obj *o = &g_world.obj[i];
         o->x = (int)get8(r); o->z = (int)get8(r); o->rot = (int)get8(r) & 7; o->held = (int)get8(r) != 0;
         if (o->x >= ROOM_W || o->z >= ROOM_D) { r->bad = 1; return; }
-        if (!o->held) g_objat[o->z][o->x] = i + 1;
+        if (!o->held) g_world.objat[o->z][o->x] = i + 1;
     }
     Player *me = &g_pl[g_me];
     if (seq != s_last_seq) {                            /* a new message */

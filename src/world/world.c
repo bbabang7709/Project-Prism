@@ -20,9 +20,7 @@ const float CHAN_COL[4][3] = { { 0.45f, 1, 0.8f }, { 1, 0.55f, 0.15f }, { 0.95f,
 Level g_levels[MAXLEVEL];
 int g_nlevels, g_cur_level;
 
-uint8_t g_blk[ROOM_H][ROOM_D][ROOM_W];
-Obj g_obj[MAXOBJ];
-int g_nobj, g_objat[ROOM_D][ROOM_W];
+World g_world;
 
 /* ---------- built-in room (when there are no level files) ---------- */
 
@@ -645,34 +643,36 @@ void world_drop_coop(void)
 
 static void add_obj(int kind, int x, int z, int rot, int movable, float r, float g, float b)
 {
-    Obj *o = &g_obj[g_nobj++];
+    Obj *o = &g_world.obj[g_world.nobj++];
     memset(o, 0, sizeof *o);
     o->kind = kind; o->x = x; o->z = z; o->rot = rot; o->movable = movable;
     o->col[0] = r; o->col[1] = g; o->col[2] = b;
-    g_objat[z][x] = g_nobj;
+    g_world.objat[z][x] = g_world.nobj;
 }
 
 void load_level(void)
 {
     const Level *lv = &g_levels[g_cur_level];
-    memset(g_blk, 0, sizeof g_blk);
-    memset(g_objat, 0, sizeof g_objat);
-    g_nobj = 0;
+    memset(g_world.blk, 0, sizeof g_world.blk);
+    memset(g_world.objat, 0, sizeof g_world.objat);
+    g_world.nobj = 0;
+    for (int z = 0; z < ROOM_D; z++)
+        for (int x = 0; x < ROOM_W; x++) g_world.chan[z][x] = (signed char)(lv->chan[z][x] & 3);
     for (int z = 0; z < ROOM_D; z++)
         for (int x = 0; x < ROOM_W; x++) {
             char c = lv->map[z][x];
             int rot = lv->rot[z][x];
-            g_blk[0][z][x] = B_FLOOR;
+            g_world.blk[0][z][x] = B_FLOOR;
             switch (c) {
-            case '#': for (int y = 1; y < ROOM_H; y++) g_blk[y][z][x] = B_WALL; break;
-            case '|': g_blk[1][z][x] = g_blk[2][z][x] = B_WALL; break;
-            case 'D': g_blk[1][z][x] = g_blk[2][z][x] = B_DOOR; g_blk[3][z][x] = B_WALL; break;
-            case 'g': g_blk[1][z][x] = B_GLASS; break;
-            case '_': g_blk[0][z][x] = B_PLATE; break;
-            case '=': g_blk[1][z][x] = g_blk[2][z][x] = B_GATE; break;
+            case '#': for (int y = 1; y < ROOM_H; y++) g_world.blk[y][z][x] = B_WALL; break;
+            case '|': g_world.blk[1][z][x] = g_world.blk[2][z][x] = B_WALL; break;
+            case 'D': g_world.blk[1][z][x] = g_world.blk[2][z][x] = B_DOOR; g_world.blk[3][z][x] = B_WALL; break;
+            case 'g': g_world.blk[1][z][x] = B_GLASS; break;
+            case '_': g_world.blk[0][z][x] = B_PLATE; break;
+            case '=': g_world.blk[1][z][x] = g_world.blk[2][z][x] = B_GATE; break;
             /* a low opening in a wall */
-            case 'h': g_blk[0][z][x] = B_HATCH; g_blk[2][z][x] = g_blk[3][z][x] = B_WALL; break;
-            case 'w': g_blk[1][z][x] = B_WALL; break;                                   /* low wall: knee high */
+            case 'h': g_world.blk[0][z][x] = B_HATCH; g_world.blk[2][z][x] = g_world.blk[3][z][x] = B_WALL; break;
+            case 'w': g_world.blk[1][z][x] = B_WALL; break;                                   /* low wall: knee high */
             case 'E': add_obj(O_EMIT, x, z, rot, 0, 1, 1, 1); break;
             case 'P': add_obj(O_PRISM, x, z, rot, 1, 0, 0, 0); break;
             case 'M': add_obj(O_MIRROR, x, z, rot, 1, 0, 0, 0); break;
@@ -703,7 +703,7 @@ void world_set_door(int open)
     const Level *lv = &g_levels[g_cur_level];
     for (int z = 0; z < ROOM_D; z++)
         for (int x = 0; x < ROOM_W; x++)
-            if (lv->map[z][x] == 'D') g_blk[1][z][x] = g_blk[2][z][x] = open ? B_AIR : B_DOOR;
+            if (lv->map[z][x] == 'D') g_world.blk[1][z][x] = g_world.blk[2][z][x] = open ? B_AIR : B_DOOR;
 }
 
 int world_is_door(int x, int z)
@@ -713,10 +713,10 @@ int world_is_door(int x, int z)
 
 void world_set_plate(int x, int z, int pressed)
 {
-    g_blk[0][z][x] = pressed ? B_PLATE_ON : B_PLATE;
+    g_world.blk[0][z][x] = pressed ? B_PLATE_ON : B_PLATE;
 }
 
 void world_set_gate(int x, int z, int open)
 {
-    g_blk[1][z][x] = g_blk[2][z][x] = open ? B_AIR : B_GATE;
+    g_world.blk[1][z][x] = g_world.blk[2][z][x] = open ? B_AIR : B_GATE;
 }

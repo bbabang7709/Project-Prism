@@ -232,9 +232,9 @@ static void verify(void)
     } else if (game_solve()) {
         char sol[160] = "";
         size_t n = 0;
-        for (int i = 0; i < g_nobj && n < sizeof sol - 24; i++)
-            if (g_obj[i].kind == O_MIRROR || g_obj[i].kind == O_SPLIT)
-                n += (size_t)snprintf(sol + n, sizeof sol - n, " (%d,%d)→%d", g_obj[i].x, g_obj[i].z, g_obj[i].rot);
+        for (int i = 0; i < g_world.nobj && n < sizeof sol - 24; i++)
+            if (g_world.obj[i].kind == O_MIRROR || g_world.obj[i].kind == O_SPLIT)
+                n += (size_t)snprintf(sol + n, sizeof sol - n, " (%d,%d)→%d", g_world.obj[i].x, g_world.obj[i].z, g_world.obj[i].rot);
         msg("풀 수 있어요! 정답 각도:%s", sol);
     } else {
         msg("거울 각도만으로는 풀 수 없어요 (물체를 옮겨야 풀리거나, 풀 수 없는 방)");
@@ -351,7 +351,7 @@ void editor_draw(int frame)
     hud_frame_size(&W, &H, &v.paspect);
     v.cam_yaw = cam_yaw; v.cam_pitch = cam_pitch; v.cam_dist = cam_dist;
     v.tx = s_cx; v.tz = s_cz;                             /* mark the cursor cell */
-    v.sel_obj = g_objat[s_cz][s_cx] - 1;                  /* yellow outline on the object at the cursor */
+    v.sel_obj = g_world.objat[s_cz][s_cx] - 1;                  /* yellow outline on the object at the cursor */
     v.seg = g_seg; v.nseg = g_nseg;
     /* show people on the start cells (player 2's start in player 2's colour) */
     static Body start[2];
@@ -361,7 +361,7 @@ void editor_draw(int frame)
     renderer_draw(&v, W, H, frame);
     hud_blit(256);
 
-    int total, lit = optics_count_lit(&total);
+    int total, lit = optics_count_lit(&g_world, &total);
     /* top: what is being edited; second row: tools previous < [current] > next, and what is in the cursor cell */
     ui_shade(0, 0, g_cols, 2, 225);
     int x = 2 + ui_text(2, 0, UI_ACCENT, UI_CLEAR, "방 만들기") + 3;

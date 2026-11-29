@@ -293,7 +293,7 @@ static uint32_t crystal_mark_colour(const Obj *o)
 static int draw_room_panel(void)
 {
     const Level *lv = &g_levels[g_cur_level];
-    int total, lit = optics_count_lit(&total);
+    int total, lit = optics_count_lit(&g_world, &total);
     char of[16] = "", count[16];
     if (g_nlevels > 1) snprintf(of, sizeof of, " / %d", g_nlevels);
     snprintf(count, sizeof count, " %d/%d", lit, total);
@@ -309,9 +309,9 @@ static int draw_room_panel(void)
     if (lv->coop) ui_text(x + 2, 2, UI_COOP, UI_CLEAR, "2인");
 
     x = 3;
-    for (int i = 0; i < g_nobj; i++)
-        if (g_obj[i].kind == O_CRYSTAL)
-            x += ui_text(x, 3, crystal_mark_colour(&g_obj[i]), UI_CLEAR, "%s", g_obj[i].lit ? "◆" : "◇");
+    for (int i = 0; i < g_world.nobj; i++)
+        if (g_world.obj[i].kind == O_CRYSTAL)
+            x += ui_text(x, 3, crystal_mark_colour(&g_world.obj[i]), UI_CLEAR, "%s", g_world.obj[i].lit ? "◆" : "◇");
     x += ui_text(x, 3, UI_DIM, UI_CLEAR, "%s", count) + 2;
     x += ui_text(x, 3, UI_FAINT, UI_CLEAR, "·") + 2;
     ui_text(x, 3, g_solved ? UI_OK : UI_DIM, UI_CLEAR, "%s", door);
@@ -337,7 +337,7 @@ static int draw_status_panel(const Player *me, int fps, const char *net, int roo
 /* just above the help line: what you hold or aim at, with the keys that act on it */
 static void draw_prompt(const Player *me, int y)
 {
-    const Obj *o = me->carry >= 0 ? &g_obj[me->carry] : me->tobj >= 0 ? &g_obj[me->tobj] : NULL;
+    const Obj *o = me->carry >= 0 ? &g_world.obj[me->carry] : me->tobj >= 0 ? &g_world.obj[me->tobj] : NULL;
     if (!o) return;
     static const char *PUT[] = { "F", "내려놓기", "Q E", "돌리기" }, *TAKE[] = { "F", "들기", "Q E", "돌리기" };
     int turns = o->kind == O_MIRROR || o->kind == O_SPLIT;
@@ -367,7 +367,7 @@ static void draw_prompt(const Player *me, int y)
 /* frame and label around the carried object's 3D icon */
 static void draw_carry_frame(const Player *me, const Layout *L)
 {
-    const Obj *o = &g_obj[me->carry];
+    const Obj *o = &g_world.obj[me->carry];
     int label_y = L->carry_y + L->carry_h - 1;
     ui_border(L->carry_x, L->carry_y, L->carry_w, L->carry_h, UI_LINE, UI_PANEL, "손에 든 것");
     if (o->kind == O_MIRROR || o->kind == O_SPLIT)

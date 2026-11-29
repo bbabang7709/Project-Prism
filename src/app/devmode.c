@@ -40,7 +40,7 @@ static void prepare_room(const Options *o)
         for (int t = 0; t < o->guide_ticks; t++) game_tick(1.0f / 30);
         if (o->check) printf("hint: %s\n", p0->msg);
     }
-    if (o->select >= 0 && o->select < g_nobj) p0->tobj = o->select;
+    if (o->select >= 0 && o->select < g_world.nobj) p0->tobj = o->select;
 }
 
 /* the carried-object window's 3D icon of one object, alone */

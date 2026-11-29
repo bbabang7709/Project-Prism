@@ -28,12 +28,12 @@ void game_solve_setup(void)
     for (int i = 0; i < lv->nmove; i++) {
         const signed char *m = lv->move[i];
         int from_x = m[0], from_z = m[1], to_x = m[2], to_z = m[3];
-        int oi = g_objat[from_z][from_x];
-        if (!oi || g_objat[to_z][to_x]) continue;
-        g_objat[from_z][from_x] = 0;
-        g_obj[oi - 1].x = to_x;
-        g_obj[oi - 1].z = to_z;
-        g_objat[to_z][to_x] = oi;
+        int oi = g_world.objat[from_z][from_x];
+        if (!oi || g_world.objat[to_z][to_x]) continue;
+        g_world.objat[from_z][from_x] = 0;
+        g_world.obj[oi - 1].x = to_x;
+        g_world.obj[oi - 1].z = to_z;
+        g_world.objat[to_z][to_x] = oi;
     }
 }
 
@@ -41,14 +41,14 @@ void game_solve_setup(void)
 int game_solve(void)
 {
     int mirror[SOLVE_MAX_MIRRORS], n = 0;
-    for (int i = 0; i < g_nobj && n < SOLVE_MAX_MIRRORS; i++)   /* more mirrors keep their file angle */
-        if (g_obj[i].movable && (g_obj[i].kind == O_MIRROR || g_obj[i].kind == O_SPLIT)) mirror[n++] = i;
+    for (int i = 0; i < g_world.nobj && n < SOLVE_MAX_MIRRORS; i++)   /* more mirrors keep their file angle */
+        if (g_world.obj[i].movable && (g_world.obj[i].kind == O_MIRROR || g_world.obj[i].kind == O_SPLIT)) mirror[n++] = i;
     long total = 1;
     for (int i = 0; i < n; i++) total *= 8;
     for (long c = 0; c < total; c++) {
         long v = c;
         for (int i = 0; i < n; i++) {
-            g_obj[mirror[i]].rot = (int)(v % 8);
+            g_world.obj[mirror[i]].rot = (int)(v % 8);
             v /= 8;
         }
         game_simulate();
@@ -69,14 +69,9 @@ typedef struct {
  * objects, blocks and players are as they were */
 static Solution solve_from_start(void)
 {
-    static Obj obj[MAXOBJ];
-    static int objat[ROOM_D][ROOM_W];
-    static uint8_t blk[ROOM_H][ROOM_D][ROOM_W];
+    static World room;                  /* about 4 KB: kept off the stack */
     static Player pl[MAXPLAYER];
-    int nobj = g_nobj;
-    memcpy(obj, g_obj, sizeof obj);
-    memcpy(objat, g_objat, sizeof objat);
-    memcpy(blk, g_blk, sizeof blk);
+    room = g_world;
     memcpy(pl, g_pl, sizeof pl);
 
     load_level();
@@ -84,16 +79,13 @@ static Solution solve_from_start(void)
     game_solve_setup();
     Solution s;
     s.found = game_solve();
-    for (int i = 0; i < g_nobj; i++) {
-        s.x[i] = g_obj[i].x;
-        s.z[i] = g_obj[i].z;
-        s.rot[i] = g_obj[i].rot;
+    for (int i = 0; i < g_world.nobj; i++) {
+        s.x[i] = g_world.obj[i].x;
+        s.z[i] = g_world.obj[i].z;
+        s.rot[i] = g_world.obj[i].rot;
     }
 
-    g_nobj = nobj;
-    memcpy(g_obj, obj, sizeof obj);
-    memcpy(g_objat, objat, sizeof objat);
-    memcpy(g_blk, blk, sizeof blk);
+    g_world = room;
     memcpy(g_pl, pl, sizeof pl);
     game_simulate();
     return s;
@@ -119,8 +111,8 @@ static void set_hint(int p, int obj, int x, int z, const char *fmt, ...)
 /* an object that is not where the solution has it (and nobody else is carrying it): move it */
 static int hint_move(int p, const Solution *s)
 {
-    for (int i = 0; i < g_nobj; i++) {
-        const Obj *o = &g_obj[i];
+    for (int i = 0; i < g_world.nobj; i++) {
+        const Obj *o = &g_world.obj[i];
         if (o->held || (o->x == s->x[i] && o->z == s->z[i])) continue;
         set_hint(p, i, s->x[i], s->z[i], "테두리 친 %s%s 노란 칸으로 옮기세요",
                  KIND_NAME[o->kind], kind_josa(o->kind, "을", "를"));
@@ -132,8 +124,8 @@ static int hint_move(int p, const Solution *s)
 /* a mirror at the wrong angle: turn it the short way (8 steps = 180 degrees) */
 static int hint_turn(int p, const Solution *s)
 {
-    for (int i = 0; i < g_nobj; i++) {
-        const Obj *o = &g_obj[i];
+    for (int i = 0; i < g_world.nobj; i++) {
+        const Obj *o = &g_world.obj[i];
         if (o->held || (o->kind != O_MIRROR && o->kind != O_SPLIT)) continue;
         int d = ((s->rot[i] - o->rot) % 8 + 8) % 8;       /* steps with E */
         if (!d) continue;
@@ -153,7 +145,7 @@ static int hint_stand(int p)
         int has = k ? lv->has_stand2 : lv->has_stand;
         int x = k ? lv->stand2_x : lv->stand_x, z = k ? lv->stand2_z : lv->stand_z;
         if (!has) continue;
-        int taken = g_objat[z][x] != 0;
+        int taken = g_world.objat[z][x] != 0;
         for (int i = 0; i < MAXPLAYER; i++) taken |= g_pl[i].on && game_body_on_cell(&g_pl[i], x, z);
         if (taken) continue;
         const char *what = lv->coop ? "한 사람이 노란 칸에 서 있어야 해요" : "노란 칸에 서 있거나 물체를 올려 두세요";
@@ -177,7 +169,7 @@ void solve_hint(int p)
     }
     if (me->carry >= 0) {                                 /* where to put what you carry */
         int c = me->carry;
-        int kind = g_obj[c].kind;
+        int kind = g_world.obj[c].kind;
         set_hint(p, -1, s.x[c], s.z[c], "들고 있는 %s%s 노란 칸에 내려놓으세요",
                  KIND_NAME[kind], kind_josa(kind, "을", "를"));
         return;
