@@ -1,6 +1,6 @@
 # PRISM 설계와 구현
 
-엔진의 각 부분이 어떻게 동작하는지 자세히 적은 문서입니다. 요약은 README의 "한눈에 보기"에 있습니다.
+엔진의 각 부분이 어떻게 동작하는지, 사용한 시스템 콜 전체와 파일 구조를 자세히 적은 문서입니다. 요약은 README의 "시스템 프로그래밍 관점"에 있습니다.
 
 [← README로 돌아가기](../README.md)
 
@@ -169,3 +169,111 @@ main ──> app/options (명령행 → Options 구조체)
 - **메뉴는 고른 것만 돌려줍니다.** `menu_key`가 "혼자 하기, 방 2" 같은 선택을 돌려주면, 세션을 시작하고 끝내는 일(방 읽기, 게임 초기화, 네트워크 열고 닫기)은 `app/session.c`가 합니다.
 - **네트워크는 게임 위에 얹었습니다.** `net`은 게임 상태를 읽어서 보내고, 받은 것을 게임 함수(`game_join`, `game_action`)로 넘깁니다. 게임과 렌더러는 네트워크를 알지 못합니다.
 - **순서를 지켜야 하는 부분이 있습니다.** 발판과 창살을 갱신하고, 빛을 계산한 다음, 문을 갱신하는 순서는 반드시 유지해야 합니다(`game_simulate`). 창살과 문 블록이 빛을 막으므로, 순서가 바뀌면 계산 결과가 달라집니다.
+
+## 사용한 시스템 콜 (전체)
+
+README의 요약 표를 자세히 적은 것입니다.
+
+| 분류 | 시스템 콜 / 라이브러리 | 사용 위치와 목적 |
+|---|---|---|
+| 터미널 제어 | `tcgetattr`, `tcsetattr` | raw 모드 전환과 복구 (`platform/terminal.c`) |
+| | `ioctl(TIOCGWINSZ)` | 터미널 창 크기 읽기 |
+| | `isatty` | 터미널에서 실행했는지 확인 (`main.c`) |
+| 입출력 | `read` | 표준 입력 바이트 읽기 (`platform/input.c`), timerfd 만료 횟수 읽기 |
+| | `write` | 프레임 출력, 부분 쓰기와 `EINTR` 처리 (`platform/terminal.c`) |
+| | `poll` | 표준 입력, 타이머, inotify, 소켓을 한 번에 기다리는 이벤트 루프 (`main.c`) |
+| 시간 | `timerfd_create`, `timerfd_settime` | 30fps 게임 틱 (실패하면 바로 알리고 끝냄) |
+| | `clock_gettime(CLOCK_MONOTONIC)` | 키 누름 유지 시간, ESC 판별, fps, 렌더·빛 계산 시간 측정 |
+| 시그널 | `sigaction` | `SIGINT`, `SIGTERM`, `SIGHUP`은 정상 종료, `SIGWINCH`는 창 크기 변경 |
+| 스레드 | `pthread_create`, `pthread_join` | 렌더링 작업 스레드, 마우스 도우미 연결 스레드 생성과 종료 |
+| | `pthread_mutex_lock`, `pthread_cond_wait`, `pthread_cond_broadcast` | 렌더 스레드 시작 관문(실제로 만든 스레드 수로 바리어를 만든 뒤 출발), 도우미 스레드와 데이터 나눠 쓰기 (`renderer/renderer.c`, `platform/bridge.c`) |
+| | `pthread_barrier_init`, `pthread_barrier_wait` | 프레임마다 스레드 동기화 |
+| | `sysconf(_SC_NPROCESSORS_ONLN)` | CPU 코어 수만큼 스레드 수 결정 |
+| 파일 | `opendir`, `readdir`, `closedir` | `levels/` 폴더에서 방 파일 목록 읽기 (`world/world.c`) |
+| | `inotify_init1`, `inotify_add_watch`, `read` | 방 폴더를 지켜보다가 파일이 바뀌면 방을 다시 읽기. inotify 디스크립터도 `poll`로 기다림 (`world/watch.c`) |
+| | `fstatat`, `dirfd` | 방 파일의 크기·수정 시각 지문 (Windows에서 고친 파일을 알아채는 대비책, `world/watch.c`) |
+| | `open`, `fstat`, `read`, `close` | 방 파일 읽기 (크기 확인 후 한 번에 읽기), timerfd 닫기 |
+| | `readlink("/proc/self/exe")` | 다른 폴더에서 실행했을 때 실행 파일 옆의 `levels` 찾기 |
+| | `open(O_CREAT\|O_TRUNC)`, `write`, `fsync`, `rename`, `unlink`, `mkdir` | 에디터의 방 저장: 임시 파일에 쓰고 디스크에 확정한 뒤 한 번에 바꿔 넣기 (`world/world.c`) |
+| | `getenv`, `open`, `read`, `write`, `fsync`, `rename` | 진행 기록 읽기·저장 (`~/.prism_progress`, 같은 방식으로 한 번에 바꿔 넣기) (`game/progress.c`) |
+| | `fopen`, `fwrite`, `fclose` | 스크린샷 PPM·PNG 저장 |
+| 네트워크 | `socket`, `bind`, `listen`, `accept4` | 호스트가 참가자 접속 받기 (`net/net.c`) |
+| | `getaddrinfo`, `connect`, `getsockopt(SO_ERROR)` | 참가자가 논블로킹으로 접속하고 결과 확인 (5초 제한) |
+| | `send`, `recv`, `poll` | 메시지 주고받기. 보내기 버퍼가 차면 `POLLOUT`을 기다림 |
+| | `fcntl(O_NONBLOCK)`, `setsockopt(TCP_NODELAY, SO_REUSEADDR)` | 논블로킹 소켓(실패하면 그 연결을 닫음), 작은 메시지 바로 보내기 |
+| | `getifaddrs` | 호스트 화면에 참가할 주소 표시 |
+| | `socket`, `bind(127.0.0.1)`, `listen`, `accept`, `recv`, `send(MSG_NOSIGNAL)`, `poll` | 마우스 잠금 도우미 연결: 이 컴퓨터 안에서만 받는 포트 47017 (`platform/bridge.c`) |
+| 프로세스 (시험) | `fork`, `execv`, `dup2`, `chdir`, `waitpid` | `make test`에서 기준 커밋 빌드와 새 빌드를 실행해 출력 비교 (`tests/baseline.c`) |
+
+## 파일 구조
+
+```
+Project-Prism/
+├── Makefile
+├── README.md
+├── docs/
+│   ├── DESIGN.md              # 엔진 설계와 구현 (주요 기능 15가지, 모듈 의존 관계)
+│   ├── GAME.md                # 게임 규칙, 두 높이의 빛, 물체 구분법, 방 16개
+│   ├── LEVELS.md              # 레벨 에디터, 방 파일 형식
+│   ├── TESTING.md             # make test·check·sanitize·style, 메모리 검사 결과, 명령행 옵션
+│   ├── STYLE.md               # 코드 작성 규칙 (형식, 이름, 함수 크기, 주석, 오류 처리)
+│   ├── WINDOWS.md             # (선택) Windows 마우스 시선 도우미
+│   └── images/                # README 스크린샷 (./prism --shot 으로 저장)
+├── levels/                    # 방 파일 (이름 순서대로 방 1, 2, ...)
+│   ├── 01-tutorial.lvl        # 튜토리얼: 걷기부터 나가기까지 한 단계씩
+│   ├── 02-crossroads.lvl      # 프리즘
+│   ├── 03-meeting.lvl         # 반투명 거울, 필터, 노랑 수정
+│   ├── 04-temple.lvl          # 유리 블록 (원래 프로토타입의 방)
+│   ├── 05-pressure-plate.lvl  # 발판과 창살
+│   ├── 06-two-keepers.lvl     # 2인용 방: 몸으로 빛 막기
+│   ├── 07-gatekeeper.lvl      # 2인용 방
+│   ├── 08-light-key.lvl       # 감지기
+│   ├── 09-boxes.lvl           # 상자
+│   ├── 10-portal.lvl          # 순간이동 고리
+│   ├── 11-all-devices.lvl     # 모든 장치
+│   ├── 12-color-mix.lvl       # 색 섞기: 청록·자홍 수정
+│   ├── 13-high-beam.lvl       # 두 높이의 빛: 낮은 벽, 빛 승강기
+│   ├── 14-handover.lvl        # 나뉜 2인용 방: 전달 창구로 상자 건네기
+│   ├── 15-pass-the-light.lvl  # 나뉜 2인용 방: 고리로 빛 넘기기, 감지기로 상대 창살 열기
+│   └── 16-trade.lvl           # 나뉜 2인용 방: 거울과 프리즘 바꿔 쓰기
+├── src/
+│   ├── main.c                 # 시작 순서, 30fps poll 이벤트 루프
+│   ├── app/
+│   │   ├── options.c/.h       # 명령행 옵션 → Options 구조체
+│   │   ├── devmode.c/.h       # 시험·스크린샷 모드 (--check, --solve, --shot, --term-shot, --bench, --icon)
+│   │   └── session.c/.h       # 메뉴·게임·에디터 전환, 키 처리, 방 파일 실시간 다시 읽기, 마우스 시선
+│   ├── common/
+│   │   ├── config.h           # 방·버퍼 크기, 스레드 수, 플레이어 크기 상수
+│   │   ├── mathutil.h         # clampf
+│   │   └── types.h            # Seg: 광학이 만들고 렌더러가 그리는 빛줄기 선분, Body: 플레이어 몸
+│   ├── world/
+│   │   ├── world.c/.h         # 방 파일 읽기·검사·저장, 복셀 블록, 물체 목록, 문 열고 닫기
+│   │   └── watch.c/.h         # 방 폴더 지켜보기 (inotify, 수정 시각 지문)
+│   ├── optics/
+│   │   └── optics.c/.h        # 빛 시뮬레이션 (반사, 분할, 분광, 굴절, 필터, 수정, 감지기, 순간이동 고리, 상자)
+│   ├── renderer/
+│   │   ├── renderer.c/.h      # View로 한 프레임 그리기, 작업 스레드와 시간 측정, 윤곽선, 비네트, PPM·PNG 저장
+│   │   └── raycast.c/.h       # 화면 광선 추적, 물체 SDF, 표면 조명 (렌더러 내부)
+│   ├── game/
+│   │   ├── game.c/.h          # 플레이어·카메라, 달리기·점프, 겨누기, 들기·놓기·돌리기, 퍼즐 판정, 방 이동
+│   │   ├── solve.c/.h         # 자동 풀이(거울 각도 전부 시험), 힌트 (풀이와 지금을 비교해 다음 한 단계)
+│   │   ├── guide.c/.h         # 힌트 안내자 (BFS 길 찾기, 걷기, 그릴 몸)
+│   │   ├── tutorial.c/.h      # 튜토리얼 단계, 처음 나오는 장치 소개 카드
+│   │   ├── hud.c/.h           # 픽셀 → 블록 문자 칸(2×2 사분 블록, 반블록), 방·수정 패널, 알림, 튜토리얼, 손에 든 것 창, 끝 화면, 성능 표시, 해상도 자동 조절
+│   │   ├── ui.c/.h            # 화면 부품: 색 팔레트, 반투명 패널, 키 모양 글자, 막대, 제목 글자
+│   │   ├── menu.c/.h          # 시작 메뉴 (제목, 항목, 방 목록, 주소 입력, 조작법)
+│   │   ├── progress.c/.h      # 진행 기록 (푼 방과 가장 적은 조작 횟수, ~/.prism_progress)
+│   │   └── editor.c/.h        # 레벨 에디터 (놓기·지우기·돌리기, 풀이 확인, 시험 플레이, 저장)
+│   ├── net/
+│   │   └── net.c/.h           # 2인 협동: TCP 호스트·참가, 메시지 형식, 상태 동기화
+│   └── platform/
+│       ├── terminal.c/.h      # raw 모드, 칸 버퍼, 바뀐 칸만 출력(쓴 바이트 집계), 시그널
+│       ├── input.c/.h         # 키·마우스·win32 입력 해석 (콜백으로 알림)
+│       ├── bridge.c/.h        # Windows 마우스 잠금 도우미와의 TCP 연결 (127.0.0.1:47017)
+│       └── clock.h            # 단조 시계
+├── tools/
+│   └── mouselock.c            # (선택) Windows 도우미: 게임 실행, 포인터 숨김·고정, 마우스 이동량, 실제 키 상태
+└── tests/
+    ├── baseline.c             # 기준 커밋과 결과 비교, 방 풀이 확인 (make test, make check)
+    └── style.c                # 코드 형식 확인 (make style)
+```
