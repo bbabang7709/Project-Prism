@@ -8,6 +8,7 @@
 #include "game/hud.h"
 #include "game/solve.h"
 #include "game/ui.h"
+#include "game/verify.h"
 #include "optics/optics.h"
 #include "platform/input.h"
 #include "platform/terminal.h"
@@ -69,6 +70,10 @@ static void changed(void)
 {
     s_dirty = 1;
     s_quit_armed = 0;
+    if (verify_active()) {                                /* the answer would be for the room before this change */
+        verify_cancel();
+        msg("방이 바뀌어 풀이 확인을 취소했어요 (V로 다시 확인)");
+    }
     apply();
 }
 
@@ -204,10 +209,43 @@ static void cycle_link(void)
     changed();
 }
 
-/* verify: try every mirror angle; say so if the room starts solved */
+static void show_answer(const VerifyResult *r)
+{
+    if (r->answer == VERIFY_STARTS_SOLVED) {
+        msg("처음부터 풀려 있어요. 거울 각도를 바꿔 풀리지 않은 상태로 시작하게 하세요");
+    } else if (r->answer == VERIFY_NO_SOLUTION) {
+        msg("거울 각도만으로는 풀 수 없어요 (물체를 옮겨야 풀리거나, 풀 수 없는 방)");
+    } else {
+        char sol[160] = "";
+        size_t n = 0;
+        for (int i = 0; i < r->n && n < sizeof sol - 24; i++)
+            n += (size_t)snprintf(sol + n, sizeof sol - n, " (%d,%d)→%d",
+                                  r->mirror[i].x, r->mirror[i].z, r->mirror[i].rot);
+        msg("풀 수 있어요! 정답 각도:%s", sol);
+    }
+}
+
+/* no child process could be made: solve right here, unless that would freeze the editor for long.
+ * The search tries 8^k mirror settings; estimate its time from the last light calculation */
+static void verify_here(int k)
+{
+    double est = (double)(g_sim_us > 0 ? g_sim_us : 1) / 1e6;
+    for (int i = 0; i < k; i++) est *= 8;
+    if (est > 5) {
+        msg("확인용 프로세스를 만들지 못했어요. 여기서 풀면 약 %.0f초 멈추므로 하지 않았어요", est);
+        return;
+    }
+    VerifyResult r;
+    verify_solve(&r);
+    apply();
+    show_answer(&r);
+}
+
+/* V: try every mirror angle, in a child process. The answer arrives in editor_tick */
 static void verify(void)
 {
     char err[160];
+    if (verify_active()) return;                          /* already running */
     if (world_check_level(&s_lv, err, sizeof err) < 0) { msg("%s", err); return; }
     int k = 0;
     for (int z = 0; z < ROOM_D; z++)
@@ -217,31 +255,24 @@ static void verify(void)
         return;
     }
     apply();
-    game_solve_setup();                                   /* rooms solved only with someone standing or objects moved */
-    game_simulate();
-    /* the search tries 8^k mirror settings; estimate its time from one measured light calculation
-     * so the editor never freezes for long (the game itself is single-threaded here) */
-    double est = (double)(g_sim_us > 0 ? g_sim_us : 1) / 1e6;
-    for (int i = 0; i < k; i++) est *= 8;
-    if (est > 5) {
-        msg("거울이 %d개라 풀이 확인에 약 %.0f초 걸려요. 거울을 줄이거나 방 파일의 rot로 정답에 가깝게 두세요", k, est);
-        return;
+    s_msg[0] = 0;
+    if (verify_start() < 0) verify_here(k);
+}
+
+void editor_tick(void)
+{
+    VerifyResult r;
+    switch (verify_status(&r)) {
+    case VERIFY_DONE:
+        show_answer(&r);
+        break;
+    case VERIFY_TIMEOUT:
+        msg("%d초 안에 다 시험하지 못해 멈췄어요. 거울 수를 줄여 보세요", VERIFY_LIMIT_S);
+        break;
+    case VERIFY_FAILED:
+        msg("풀이 확인 프로세스가 결과 없이 끝났어요. V로 다시 해 보세요");
+        break;
     }
-    if (g_play.solved) {
-        msg("처음부터 풀려 있어요. 거울 각도를 바꿔 풀리지 않은 상태로 시작하게 하세요");
-    } else if (game_solve()) {
-        char sol[160] = "";
-        size_t n = 0;
-        for (int i = 0; i < g_world.nobj && n < sizeof sol - 24; i++) {
-            const Obj *o = &g_world.obj[i];
-            if (o->kind == O_MIRROR || o->kind == O_SPLIT)
-                n += (size_t)snprintf(sol + n, sizeof sol - n, " (%d,%d)→%d", o->x, o->z, o->rot);
-        }
-        msg("풀 수 있어요! 정답 각도:%s", sol);
-    } else {
-        msg("거울 각도만으로는 풀 수 없어요 (물체를 옮겨야 풀리거나, 풀 수 없는 방)");
-    }
-    apply();
 }
 
 static void save(void)
@@ -306,6 +337,11 @@ int editor_key(int vk)
         return EDIT_TEST;
     }
     case VK_ESC:
+        if (verify_active()) {                            /* the first ESC only stops the search */
+            verify_cancel();
+            msg("풀이 확인을 취소했어요");
+            break;
+        }
         if (s_dirty && !s_quit_armed) {
             s_quit_armed = 1;
             msg("저장하지 않은 변경이 있어요. 그냥 나가려면 ESC를 한 번 더, 저장하려면 S");
@@ -402,6 +438,15 @@ void editor_draw(int frame)
         int mw = term_str_w(s_msg) + 4, mx = g_cols / 2 - mw / 2;
         ui_shade(mx, g_rows - 3, mw, 1, 225);
         ui_text(mx + 2, g_rows - 3, UI_GOLD, UI_CLEAR, "%s", s_msg);
+    }
+    if (verify_active()) {                                /* above the message line: both can be on screen */
+        static const char *SPIN[] = { "◐", "◓", "◑", "◒" };
+        char wait[96];
+        snprintf(wait, sizeof wait, "%s 풀이 확인 중… %d/%d초 (ESC: 취소)",
+                 SPIN[frame / 6 % 4], verify_seconds(), VERIFY_LIMIT_S);
+        int ww = term_str_w(wait) + 4, wx = g_cols / 2 - ww / 2;
+        ui_shade(wx, g_rows - 4, ww, 1, 225);
+        ui_text(wx + 2, g_rows - 4, UI_ACCENT, UI_CLEAR, "%s", wait);
     }
     static const char *K[] = {
         "방향키", "커서", "Tab [ ]", "도구", "Enter F", "놓기", "X", "지우기", "Q E", "돌리기", "ESC", "나가기",

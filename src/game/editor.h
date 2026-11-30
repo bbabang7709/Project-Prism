@@ -8,8 +8,9 @@
  *   , / .       turn the camera      + / -  zoom
  *   N           rename (Hangul input works)     V  verify (solve)     T  test play
  *   S           save (levels folder: temp file -> fsync -> rename)
- *   ESC         leave (press twice if not saved)
+ *   ESC         stop verifying if it is running, else leave (press twice if not saved)
  *
+ * Verifying runs in a child process (verify.h); changing the room while it runs cancels it.
  * The room being edited lives in g_levels[0] and load_level builds the world from it.
  * Back in the menu, the level files are read again.
  */
@@ -26,6 +27,7 @@ const Level *editor_level(void);        /* the room being edited (for test play)
 
 int editor_key(int vk);                 /* EDIT_* */
 void editor_text(int ch);               /* [, ], comma, period, name input */
+void editor_tick(void);                 /* each frame: show the answer of a finished verification */
 void editor_draw(int frame);
 
 #endif

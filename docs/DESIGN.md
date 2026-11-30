@@ -128,7 +128,13 @@
 
 ### 13. 레벨 에디터
 - 커서로 칸을 골라 블록과 물체를 놓고, 지우고, 돌립니다. 바꿀 때마다 방을 다시 만들고 빛을 다시 계산해 결과를 바로 보여 줍니다.
-- 풀이 확인은 자동 풀이(`game_solve`)를 써서 풀 수 있는지와 정답 각도, 처음부터 풀려 있는지를 알려 줍니다.
+- 풀이 확인은 자동 풀이(`game_solve`)를 써서 풀 수 있는지와 정답 각도, 처음부터 풀려 있는지(`move`·`stand`를 적용하기 전 상태로 봄)를 알려 줍니다. 거울 k개면 8^k가지 각도를 시험하므로 거울 8개에 7~10초쯤 걸립니다. 그래서 **자식 프로세스**에서 계산하고, 그동안 에디터는 계속 그리고 입력을 받습니다(`game/verify.c`).
+  - **시작**: `pipe2(O_CLOEXEC)`로 파이프를 만들고 읽는 쪽만 `fcntl(O_NONBLOCK)`으로 바꾼 뒤 `fork`합니다. 메모리가 복사되므로 자식이 거울을 돌리고 물체를 옮겨도 에디터의 방은 그대로입니다.
+  - **자식**: `fork`를 부른 스레드만 남고, 다른 스레드가 쥐고 있던 잠금은 풀리지 않습니다. 그래서 계산과 `write`만 하고 터미널, stdio, `malloc`, 렌더 스레드, 마우스 도우미는 쓰지 않습니다. 결과는 `PIPE_BUF`보다 작은 고정 크기 구조체(`VerifyResult`)라서 `write` 한 번에 나뉘지 않고 전달되고, `_exit`로 끝나서 부모의 정리 코드가 두 번 실행되지 않습니다.
+  - **결과**: 파이프를 `main.c`의 `poll` 목록에 넣습니다. 결과를 다 받으면 `waitpid`로 회수하고, 종료 코드와 값의 범위를 확인한 뒤 알립니다. 자식이 결과 없이 죽으면 `POLLHUP`과 EOF로 알아채 실패라고 알립니다.
+  - **취소**: ESC, 30초 초과, 방 고치기(옛 방의 답이 되므로), 시험 플레이, 에디터 나가기, 프로그램 종료(Ctrl+C, `SIGTERM`, `SIGHUP`, `SIGINT`)에서 `kill(SIGKILL)` 뒤 `waitpid`를 부릅니다. 어떤 경우에도 좀비가 남지 않습니다.
+  - **부모가 갑자기 죽을 때**: 자식은 `prctl(PR_SET_PDEATHSIG)`로 함께 끝나서, 물려받은 소켓(마우스 도우미 포트 등)을 붙잡고 남지 않습니다. `prctl` 전에 부모가 죽은 경우는 `getppid`로 확인합니다. 물려받은 시그널 처리기(플래그만 세움)는 기본 동작으로 되돌립니다.
+  - **실패**: `pipe2`, `fcntl`, `fork`가 실패하면 그 자리에서 풀되, 예상 시간이 5초를 넘으면 화면이 멈추므로 하지 않고 이유를 알립니다.
 - 시험 플레이로 만든 방에 바로 들어가 보고 에디터로 돌아올 수 있습니다.
 - 저장은 임시 파일 → `fsync` → `rename` 순서로, 저장 중 꺼져도 파일이 깨지지 않습니다.
 
@@ -154,7 +160,7 @@ main ──> app/options (명령행 → Options 구조체)
   │                        │   │   │            ▲
   │                        │   │   └──> ui ──> platform/terminal
   │                        │   └──────> renderer ──> world (읽기), common (Seg, Body)
-  │                        ├──────────> guide, tutorial, solve (게임 안의 작은 모듈)
+  │                        ├──────────> guide, tutorial, solve, verify (게임 안의 작은 모듈)
   │                        └──────────> platform/input, platform/bridge
   ├────> world/watch (방 폴더 지켜보기: inotify, 수정 시각 지문)
   ├────> platform/bridge (마우스 잠금 도우미, 선택)
@@ -181,7 +187,7 @@ README의 요약 표를 자세히 적은 것입니다.
 | | `isatty` | 터미널에서 실행했는지 확인 (`main.c`) |
 | 입출력 | `read` | 표준 입력 바이트 읽기 (`platform/input.c`), timerfd 만료 횟수 읽기 |
 | | `write` | 프레임 출력, 부분 쓰기와 `EINTR` 처리 (`platform/terminal.c`) |
-| | `poll` | 표준 입력, 타이머, inotify, 소켓을 한 번에 기다리는 이벤트 루프 (`main.c`) |
+| | `poll` | 표준 입력, 타이머, inotify, 풀이 확인 파이프, 소켓을 한 번에 기다리는 이벤트 루프 (`main.c`) |
 | 시간 | `timerfd_create`, `timerfd_settime` | 30fps 게임 틱 (실패하면 바로 알리고 끝냄) |
 | | `clock_gettime(CLOCK_MONOTONIC)` | 키 누름 유지 시간, ESC 판별, fps, 렌더·빛 계산 시간 측정 |
 | 시그널 | `sigaction` | `SIGINT`, `SIGTERM`, `SIGHUP`은 정상 종료, `SIGWINCH`는 창 크기 변경 |
@@ -203,6 +209,8 @@ README의 요약 표를 자세히 적은 것입니다.
 | | `fcntl(O_NONBLOCK)`, `setsockopt(TCP_NODELAY, SO_REUSEADDR)` | 논블로킹 소켓(실패하면 그 연결을 닫음), 작은 메시지 바로 보내기 |
 | | `getifaddrs` | 호스트 화면에 참가할 주소 표시 |
 | | `socket`, `bind(127.0.0.1)`, `listen`, `accept`, `recv`, `send(MSG_NOSIGNAL)`, `poll` | 마우스 잠금 도우미 연결: 이 컴퓨터 안에서만 받는 포트 47017 (`platform/bridge.c`) |
+| 프로세스 | `pipe2`, `fcntl(O_NONBLOCK)`, `fork`, `write`, `read`, `waitpid`, `kill` | 에디터 풀이 확인을 자식 프로세스에서 계산하고 결과를 파이프로 받음, 취소와 시간 초과, 회수 (`game/verify.c`) |
+| | `prctl(PR_SET_PDEATHSIG)`, `getpid`, `getppid` | 부모가 갑자기 죽으면 자식도 끝냄 |
 | 프로세스 (시험) | `fork`, `execv`, `dup2`, `chdir`, `waitpid` | `make test`에서 기준 커밋 빌드와 새 빌드를 실행해 출력 비교 (`tests/baseline.c`) |
 
 ## 파일 구조
@@ -263,6 +271,7 @@ Project-Prism/
 │   │   ├── ui.c/.h            # 화면 부품: 색 팔레트, 반투명 패널, 키 모양 글자, 막대, 제목 글자
 │   │   ├── menu.c/.h          # 시작 메뉴 (제목, 항목, 방 목록, 주소 입력, 조작법)
 │   │   ├── progress.c/.h      # 진행 기록 (푼 방과 가장 적은 조작 횟수, ~/.prism_progress)
+│   │   ├── verify.c/.h        # 풀이 확인을 하는 자식 프로세스 (fork, pipe, waitpid, kill)
 │   │   └── editor.c/.h        # 레벨 에디터 (놓기·지우기·돌리기, 풀이 확인, 시험 플레이, 저장)
 │   ├── net/
 │   │   └── net.c/.h           # 2인 협동: TCP 호스트·참가, 메시지 형식, 상태 동기화
