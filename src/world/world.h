@@ -101,6 +101,10 @@ int world_load_levels(const char *dir, char *err, size_t errlen);
 /* remove two-player (coop) rooms from the list (solo play) */
 void world_drop_coop(void);
 
+/* the number players see for room i: the leading number of its file name ("08-light-key.lvl" -> 8),
+ * so --level, the menu and the HUD agree whether or not two-player rooms are left out; i + 1 without one */
+int world_room_number(int i);
+
 /* folder the level files came from ("levels" when the built-in room is used) */
 extern char g_level_dir[256];
 

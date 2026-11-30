@@ -435,7 +435,7 @@ static void through_door(void)
         restart_room();
         char head[160], record[64] = "";
         if (rec == 1) snprintf(record, sizeof record, "   (지난 방 새 기록: %d번 조작)", moves);
-        snprintf(head, sizeof head, "방 %d/%d: %s%s", g_cur_level + 1, g_nlevels, g_levels[g_cur_level].name, record);
+        snprintf(head, sizeof head, "방 %d: %s%s", world_room_number(g_cur_level), g_levels[g_cur_level].name, record);
         /* the tutorial ends (or starts) with the room; a card about new devices carries the room line as its title */
         tutorial_room_start(head);
         if (!g_room_intro) game_message(-1, "%s", head);

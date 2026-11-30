@@ -295,7 +295,7 @@ static int draw_room_panel(void)
     const Level *lv = &g_levels[g_cur_level];
     int total, lit = optics_count_lit(&g_world, &total);
     char of[16] = "", count[16];
-    if (g_nlevels > 1) snprintf(of, sizeof of, " / %d", g_nlevels);
+    if (g_nlevels > 1) snprintf(of, sizeof of, " / %d", world_room_number(g_nlevels - 1));
     snprintf(count, sizeof count, " %d/%d", lit, total);
     const char *door = g_play.solved ? "문 열림" : "문 닫힘";
     int w1 = 2 + term_str_w(of) + 3 + term_str_w(lv->name) + (lv->coop ? 6 : 0);
@@ -303,7 +303,7 @@ static int draw_room_panel(void)
     int bw = (w1 > w2 ? w1 : w2) + 4;
     ui_shade(1, 1, bw, 4, 215);
 
-    int x = 3 + ui_text(3, 2, UI_ACCENT, UI_CLEAR, "%02d", g_cur_level + 1);
+    int x = 3 + ui_text(3, 2, UI_ACCENT, UI_CLEAR, "%02d", world_room_number(g_cur_level));
     x += ui_text(x, 2, UI_FAINT, UI_CLEAR, "%s", of) + 3;
     x += ui_text(x, 2, UI_TEXT, UI_CLEAR, "%s", lv->name);
     if (lv->coop) ui_text(x + 2, 2, UI_COOP, UI_CLEAR, "2인");
