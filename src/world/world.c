@@ -463,7 +463,12 @@ int world_load_levels(const char *dir, char *err, size_t errlen)
     if (rc < 0) return -1;
     g_nlevels = n;
     g_cur_level = 0;
-    if (n) snprintf(g_level_dir, sizeof g_level_dir, "%.250s", dir);
+    /* a reload passes g_level_dir itself: snprintf onto itself would empty it, so copy through a buffer */
+    if (n && dir != g_level_dir) {
+        char copy[sizeof g_level_dir];
+        snprintf(copy, sizeof copy, "%.250s", dir);
+        memcpy(g_level_dir, copy, sizeof copy);
+    }
     return n;
 }
 
