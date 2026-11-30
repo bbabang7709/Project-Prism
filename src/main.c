@@ -26,6 +26,7 @@
 #include "app/session.h"
 #include "game/game.h"
 #include "game/hud.h"
+#include "game/verify.h"
 #include "net/net.h"
 #include "platform/bridge.h"
 #include "platform/clock.h"
@@ -104,12 +105,13 @@ static int open_tick_timer(void)
 }
 
 /*
- * One poll waits for everything: the keyboard, the tick timer, the level folder (inotify)
- * and up to two sockets. Input and files are handled as they arrive; the screen is drawn on each tick.
+ * One poll waits for everything: the keyboard, the tick timer, the level folder (inotify),
+ * the pipe of the editor's solver process and up to two sockets. Input and files are handled as they arrive;
+ * the screen is drawn on each tick.
  */
 static void event_loop(int timer_fd)
 {
-    enum { PF_STDIN, PF_TIMER, PF_WATCH, PF_NET };
+    enum { PF_STDIN, PF_TIMER, PF_WATCH, PF_VERIFY, PF_NET };
     struct pollfd pf[PF_NET + 2] = {
         [PF_STDIN] = { STDIN_FILENO, POLLIN, 0 },
         [PF_TIMER] = { timer_fd, POLLIN, 0 },
@@ -123,6 +125,7 @@ static void event_loop(int timer_fd)
             g_resize = 0;
             term_get_size();
         }
+        pf[PF_VERIFY] = (struct pollfd){ verify_fd(), POLLIN, 0 };   /* -1 (no child) is ignored too */
         int nnet = net_pollfds(pf + PF_NET, 2);
         if (poll(pf, (nfds_t)(PF_NET + nnet), -1) < 0) {
             if (errno == EINTR) continue;
@@ -132,6 +135,8 @@ static void event_loop(int timer_fd)
         input_set_time(now);
         if (pf[PF_STDIN].revents & POLLIN) input_read();         /* keys go to the session's callbacks */
         if (pf[PF_WATCH].revents & POLLIN) watch_events(now);    /* level files changed */
+        /* a child that died shows as POLLHUP without POLLIN */
+        if (pf[PF_VERIFY].revents) verify_events();
         session_update(now);                                     /* ESC alone, level reload, mouse look */
         net_handle(pf + PF_NET, nnet);                           /* accept connections, handle received messages */
         session_check_connection();
@@ -187,6 +192,7 @@ static int run_interactive(const Options *o)
 
     event_loop(timer_fd);
 
+    verify_cancel();                                      /* the editor's solver process, if it is running */
     bridge_stop();                                        /* tell the helper to free the pointer and quit */
     term_restore();
     net_close();

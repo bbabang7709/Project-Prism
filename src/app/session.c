@@ -13,6 +13,7 @@
 #include "game/menu.h"
 #include "game/progress.h"
 #include "game/tutorial.h"
+#include "game/verify.h"
 #include "net/net.h"
 #include "platform/bridge.h"
 #include "platform/input.h"
@@ -269,6 +270,7 @@ static void menu_press(int vk)
 static void editor_press(int vk)
 {
     int r = editor_key(vk);
+    if (r != EDIT_NONE) verify_cancel();                  /* leaving the editor: no child keeps running */
     if (r == EDIT_QUIT) go_menu(NULL);
     else if (r == EDIT_TEST) start_test();
 }
@@ -375,6 +377,7 @@ void session_frame(int fps)
     if (s_screen == SCREEN_MENU) {
         menu_draw(s_frame++);
     } else if (s_screen == SCREEN_EDIT) {
+        editor_tick();
         editor_draw(s_frame++);
     } else {
         if (net_mode() == NET_CLIENT) game_local_tick();
