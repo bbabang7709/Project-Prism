@@ -107,7 +107,7 @@ static void draw_rooms(int x, int y, int w, int rows, const int *idx, int n, int
         ui_fill(x, y + r, w, 1, bg);
         if (on) ui_text(x, y + r, UI_ACCENT, bg, "▌");
         if (lv < 0) { ui_text(x + 2, y + r, on ? UI_TEXT : UI_DIM, bg, "+ 새 방 만들기"); continue; }
-        ui_text(x + 2, y + r, on ? UI_ACCENT : UI_FAINT, bg, "%02d", k + 1);
+        ui_text(x + 2, y + r, on ? UI_ACCENT : UI_FAINT, bg, "%02d", world_room_number(lv));
         char right[32] = "";
         uint32_t rc = UI_DIM;
         if (coop_tag && s_coop[lv]) { snprintf(right, sizeof right, "2인"); rc = UI_COOP; }

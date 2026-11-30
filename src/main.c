@@ -70,12 +70,26 @@ static int load_first_room(const Options *o)
         return 1;
     }
     if (!session_load_levels()) return 0;
-    if (!o->host_port && !options_devmode(o)) world_drop_coop();   /* solo skips two-player rooms */
-    if (o->level < 1 || o->level > g_nlevels) {
-        fprintf(stderr, "prism: 방 번호는 1~%d입니다 (%d)\n", g_nlevels, o->level);
+    /* --level n means room number n (the number in its file name) in every mode */
+    int idx = -1;
+    for (int i = 0; i < g_nlevels; i++)
+        if (world_room_number(i) == o->level) idx = i;
+    if (idx < 0) {
+        fprintf(stderr, "prism: 방 %d이 없습니다 (방 번호는 %d~%d)\n", o->level,
+                world_room_number(0), world_room_number(g_nlevels - 1));
         return 0;
     }
-    game_init(o->level - 1);
+    if (!o->host_port && !options_devmode(o)) {           /* solo skips two-player rooms */
+        if (g_levels[idx].coop) {
+            fprintf(stderr, "prism: 방 %d은 2인용 방입니다 (둘이서 하려면 --host --level %d)\n", o->level, o->level);
+            return 0;
+        }
+        int k = 0;
+        for (int i = 0; i < idx; i++) k += !g_levels[i].coop;
+        world_drop_coop();
+        idx = k;
+    }
+    game_init(idx);
     return 1;
 }
 

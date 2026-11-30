@@ -631,6 +631,13 @@ void world_new_file_name(char *out, size_t n)
     snprintf(out, n, "%02d-custom.lvl", best + 1);
 }
 
+int world_room_number(int i)
+{
+    if (i < 0 || i >= g_nlevels) return i + 1;
+    int n = atoi(g_levels[i].file);
+    return n > 0 ? n : i + 1;
+}
+
 void world_drop_coop(void)
 {
     int n = 0;

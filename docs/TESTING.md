@@ -73,7 +73,7 @@ AddressSanitizer와 UndefinedBehaviorSanitizer를 붙인 `prism-san`을 만듭�
 | 옵션 | 설명 |
 |---|---|
 | (없음) | 시작 메뉴 |
-| `--level n` | 메뉴 없이 n번 방부터 혼자 시작 (혼자 하기는 2인용 방을 뺀 순서. 시험·스크린샷 모드에서는 방 파일 번호 그대로) |
+| `--level n` | 메뉴 없이 n번 방부터 시작. n은 모든 모드에서 방 파일 번호(`08-light-key.lvl`이면 8). 혼자 할 때 2인용 방이면 이유를 알려 주고 끝남 (둘이서는 `--host --level n`) |
 | `--host [포트]` | 2인 협동 호스트로 시작 (기본 포트 5462) |
 | `--join 주소[:포트]` | 호스트에 참가 |
 | `--levels 폴더` | 그 폴더의 방 파일(`*.lvl`)을 사용 |
@@ -98,3 +98,13 @@ AddressSanitizer와 UndefinedBehaviorSanitizer를 붙인 `prism-san`을 만듭�
 ./prism --shot top.png 1.2 -0.6 15 --solve      # 카메라 각도와 거리를 정해서, 풀린 상태로
 ./prism --shot fp.png --fp 2.5 8.5 1.5708 -0.35 # 1인칭 스크린샷
 ```
+
+## 점검 기록
+
+제출 전 점검 결과를 날짜와 함께 남깁니다. 코드를 고친 뒤에는 같은 점검을 다시 하고 한 줄을 더합니다.
+
+| 날짜 | 기준 | 빌드 경고 | `make test` | `make test STRICT=1` | `make style` | sanitize (방 16개 풀이·힌트 안내자) |
+|---|---|---|---|---|---|---|
+| 2026-12-01 | `main` `a34ac9f` + `--level` 번호 통일 | 0건 | 통과 (방 16개 풀림) | 통과 | 통과 | 오류 보고 0건 |
+
+환경: WSL2 Ubuntu 24.04, GCC 13.3.0, 8코어.
